@@ -116,4 +116,5 @@ with pkgs; [
   pkgs-stable.valgrind
   # C++ ROOT application; PyROOT is configured separately on NixOS.
   pkgs-stable.root
+  pkgs-stable.lean4
 ]
