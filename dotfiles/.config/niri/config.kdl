@@ -53,7 +53,8 @@ overview {
 }
 
 // ================ 启动时自动运行的程序 ================
-//spawn-at-startup "sh" "-c" "nohup noctalia-shell >/dev/null 2>&1 &"
+// Noctalia v5（二进制名 noctalia；上游首选合成器自启）。niri 会话的 shell 是 Dux Shell（经 systemd 自启），故此处保持注释
+//spawn-at-startup "noctalia"
 
 // ================ 环境变量设置 ================
 environment {
@@ -113,6 +114,12 @@ window-rule {
     clip-to-geometry true
 }
 
+// Noctalia v5 设置窗口浮动显示（取自上游 niri 集成文档；其固定尺寸 1080x920 不适配本机 3K HiDPI，只取浮动）
+window-rule {
+    match app-id="dev.noctalia.Noctalia"
+    open-floating true
+}
+
 // 调试/激活设置
 debug {
     // 允许通知操作和窗口激活
@@ -159,11 +166,11 @@ binds {
     Mod+B hotkey-overlay-title="firefox" { spawn "firefox"; }
     Mod+N hotkey-overlay-title="nautilus" { spawn "nautilus"; }
 
-    // -------- Noctalia 特有绑定 --------
-    Mod+S hotkey-overlay-title="控制面板" { spawn "noctalia-shell" "ipc" "call" "controlCenter" "toggle"; }
-    Mod+Comma hotkey-overlay-title="设置" { spawn "noctalia-shell" "ipc" "call" "settings" "toggle"; }
-    Super+Alt+L hotkey-overlay-title="锁屏" { spawn "noctalia-shell" "ipc" "call" "lockScreen" "lock"; }
-    Mod+Space hotkey-overlay-title="应用启动器" { spawn "noctalia-shell" "ipc" "call" "launcher" "toggle"; }
+    // -------- Noctalia v5 绑定（统一形式 noctalia msg <命令>，对应关系取自上游 v5 niri 集成文档）--------
+    Mod+S hotkey-overlay-title="控制面板" { spawn-sh "noctalia msg panel-toggle control-center"; }
+    Mod+Comma hotkey-overlay-title="设置" { spawn-sh "noctalia msg settings-toggle"; }
+    Super+Alt+L hotkey-overlay-title="锁屏" { spawn-sh "noctalia msg session lock"; }
+    Mod+Space hotkey-overlay-title="应用启动器" { spawn-sh "noctalia msg panel-toggle launcher"; }
     Mod+Shift+Slash hotkey-overlay-title="捷键概览" { show-hotkey-overlay; }
 
     // -------- 焦点移动（HJKL / 方向键） --------
