@@ -154,7 +154,7 @@ WSL nh switch, recover with `sudo nixos-rebuild switch --flake path:./.#wsl`.
 
 ## Inputs and channels
 
-Unstable is `pkgs`; nixos-26.05 is `pkgs-stable`. `pkgsFor` instantiates both
+Unstable is `pkgs`; nixos-26.11 is `pkgs-stable`. `pkgsFor` instantiates both
 with shared config; NixOS system unstable has its own config. Heavy/stable tools
 normally use `pkgs-stable`, newer tools use `pkgs`. No `pkgs-master` exists.
 Nixvim has its own lock input and deliberately does not follow repo nixpkgs.

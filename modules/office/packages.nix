@@ -6,7 +6,8 @@ with pkgs;
   pkgs-stable.libreoffice
   pkgs-stable.thunderbird
   pkgs-stable.calibre
-  pkgs-stable.zotero
+  # Zotero 依赖已停止安全更新的 Firefox ESR 140，待上游换用受支持的版本后恢复。
+  # pkgs-stable.zotero
 
   # 中文办公软件
   onlyoffice-desktopeditors

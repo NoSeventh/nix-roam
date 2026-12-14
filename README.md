@@ -28,7 +28,9 @@
 - NixOS 上的 Niri 桌面、GUI 应用、服务与虚拟化配置
 - Linux 桌面默认 Fcitx5 + Rime 小鹤双拼；standalone 通过 `roam module enable input-method` 选装后 `roam switch`，注销重登生效（[使用与边界](docs/modules.md#桌面-linux-输入法)）
 - 面向中国大陆网络的 Nix binary cache 和 npm 镜像配置
-- unstable 与 stable 两套 nixpkgs 通道，按软件稳定性选用
+- nixpkgs 使用 `nixos-unstable` 和 `nixos-26.11` 两个分支，Nixvim 独立跟踪 `nixos-26.11`
+
+系统和 Home Manager 的共享 `stateVersion` 为 `26.11`。从旧配置切换前，请先备份有状态服务的数据，核对 [26.11 发行说明](https://nixos.org/manual/nixos/stable/release-notes#sec-release-26.11) 中的默认值变化。更新锁文件不会迁移已有数据。
 
 ## 快速开始
 
@@ -98,7 +100,7 @@ bash nixos.sh install
 sudo bash bootstrap/nixos.sh          # 等价于 adopt 子命令
 ```
 
-迁移链路会整体备份旧的 `/etc/nixos` 再克隆本仓库；若目标系统原有 `system.stateVersion` 与仓库共享值不同，脚本会要求先在主机入口用 `lib.mkForce` 保留原值。两条链路都要求 root，且可安全重复运行。
+迁移链路会整体备份旧的 `/etc/nixos` 再克隆本仓库；若原系统的 `system.stateVersion` 与目标主机求值结果不同，脚本会要求先在主机入口用 `lib.mkForce` 保留原值。两条链路都要求 root，且可安全重复运行。
 
 新 NixOS 机器（第三台起）：在目标机上直接 `sudo bash bootstrap/nixos.sh adopt --target <新主机名>`（实体机全新安装同理加 `install`）。`hosts/<主机名>/` 不存在时，脚本从 `hosts/_template/` 复制出主机目录（自动替换主机名占位符），打印桌面/CLI 两种 flake 输出样例块，等你完成 `variables.nix` 旋钮、GPU profile（`profiles/hardware/`，可不选）和输出块粘贴后校验继续——脚本不自动改 `flake.nix`。约定主机目录名 = `networking.hostName` = flake 输出属性名——flake 内的 `hostnameGuard` 断言与 `roam switch` 切换前预检双重守卫这一约定。`adopt` 已有系统时把原机 `hardware-configuration.nix` 拷进新目录；`install` 链路会自动重新生成。
 

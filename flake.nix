@@ -3,7 +3,7 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-    nixpkgs-stable.url = "github:nixos/nixpkgs/nixos-26.05";
+    nixpkgs-stable.url = "github:nixos/nixpkgs/nixos-26.11";
 
     # zen-browser = {
     #   url = "github:youwen5/zen-browser-flake";
@@ -42,7 +42,7 @@
 
     # --- NixVim (声明式 Neovim 配置) ---
     nixvim = {
-      url = "github:nix-community/nixvim/nixos-26.05";
+      url = "github:nix-community/nixvim/nixos-26.11";
     };
 
   };
@@ -64,7 +64,7 @@
 
       # 共享 stateVersion 单点定义（home.stateVersion 与 system.stateVersion 同值）；
       # 被采纳的老主机可在 hosts/<hostname>/ 入口用 mkForce 保留原值。
-      stateVersion = "26.05";
+      stateVersion = "26.11";
 
       # unstable / stable 实例共用的 nixpkgs config。NixOS unstable 实例的 insecure 列表另在
       # profiles/nixos-base.nix 声明 —— 那是另一实例的刻意差异，不做合并扩权。

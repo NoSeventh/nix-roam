@@ -9,6 +9,21 @@
 - 测试断言不得隐含宿主假设：凡被测路径消费宿主探测（`is_nixos` / `uname` 等），桩内一律钉死其返回值——否则用例语义随运行宿主漂移（2026-09-28 gc 用例在真 NixOS 上假失败一次后立此规矩，836e59f；且新脚本测试应在第二个宿主上跑过一遍才算数）。
 - 对纯文档改动：检查源一致性、本地链接、被删路径的引用与 `git diff --check`，无需重建或激活。
 
+## 2026-12-14 稳定包集、Nixvim 和共享 stateVersion 升到 26.11
+
+宿主为 Gentoo Linux 2.18、WSL2 x86_64、standalone Nix 2.35.2，`/etc/NIXOS` 不存在。未激活任何配置。
+
+- 六个直接输入更新至 hermes-agent `3158e07`、home-manager `e07373d`、nixos-wsl `6a2ea98`、nixpkgs `a349d4b`、nixpkgs-stable `ff8c166`、nixvim `ab37930`。稳定包集和 Nixvim 均跟踪 `nixos-26.11`，Nixvim 单独锁定 nixpkgs `8ffbc60`。NixOS 系统仍用 unstable，两个系统的 release 均为 `27.05`。
+- 本机无法连接 GitHub API。通过 GitHub 官方源码归档核对提交，由 Nix 计算 NAR 哈希，在临时副本上以预取的源码执行 `nix flake update`，将直接输入恢复为原有 GitHub 引用格式。`nix flake metadata --offline --no-update-lock-file` 返回的依赖图与入库锁文件一致。
+- 两个 NixOS 系统、各自集成的 Home Manager 和三个 standalone 输出的 `stateVersion` 均求值为 `26.11`。单独执行 `bootstrap/nixos.sh` 的目标版本读取片段，WSL 默认值为 `26.11`，在临时副本加主机级 `mkForce "25.11"` 后读到 `25.11`。未执行完整安装或接管流程。
+- 全开 standalone 求值发现 Zotero 10.0.10 依赖被标记为不安全的 Firefox ESR 140。两个包集的 Zotero 依赖相同，暂时注释掉共享 office 清单中的 Zotero，保留现有安全例外清单。
+
+验证通过的求值包括五个默认输出的 drvPath、本机 `mnt` + `android`、临时副本中 9 层全开的 x86_64 standalone 和 13 层全开的 WSL。桌面求值时有一条来自 nixpkgs 的 `set-session` 重复设置 `strictDeps` 警告。两个改动过的 Nix 文件通过格式和解析检查，`bash tests/run-all.sh` 通过 383 项。
+
+`nix flake check` 通过 x86_64-linux 的四项检查。`nix build --no-link` 构建两个 x86_64-linux Home Manager 产物成功，默认配置为 `276cscfy…`，本机选配为 `w8l6j78s…`。两者的 `nvim --version` 均为 0.12.7，本机产物的 `adb version` 为 37.0.0p1，`sdkmanager` 可执行。
+
+未构建 NixOS、ARM、macOS 或全开组合，未跑逐层隔离矩阵。未测试真实桌面会话、WSL 启动登录以及原有服务数据在新 stateVersion 下的迁移。
+
 ## 2026-11-27 flake 全量更新 + 桌面 shell 迁移：noctalia v5 / dux-shell / dux-search（flake.lock + modules/desktop/niri.nix + dotfiles/.config/niri/config.kdl + dotfiles/.config/hypr/hyprland.conf；Gentoo / WSL2 standalone x86_64，本机）
 
 宿主：Gentoo Linux 2.18 / WSL2 standalone Nix 2.35.2（`/etc/NIXOS` 不存在，x86_64，6.18.58.1 WSL2 内核）；验证到五输出求值 + x86_64 standalone 构建，未激活任何目标。

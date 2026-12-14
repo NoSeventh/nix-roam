@@ -336,13 +336,15 @@ else
   log "4/7 对齐 system.stateVersion"
   # /etc/NIXOS 记录初次安装时的 NixOS 版本，取前两段即当时的 stateVersion
   CURRENT_SV="$(tr -d '[:space:]' < /etc/NIXOS 2>/dev/null | cut -d. -f1-2 || true)"
-  SHARED_SV="$(sed -n 's/^ *system\.stateVersion = "\([^"]*\)";/\1/p' "$CLONE_DIR/profiles/nixos-base.nix" | head -n 1)"
-  : "${SHARED_SV:=26.05}"
+  # 求值目标主机，包含 flake 共享值和可能的主机级 mkForce 覆盖。
+  TARGET_SV="$(nix --extra-experimental-features 'nix-command flakes' eval --raw --no-write-lock-file \
+    "path:${CLONE_DIR}#nixosConfigurations.${TARGET}.config.system.stateVersion")" \
+    || die "无法读取 ${TARGET} 的 system.stateVersion。"
   if [ -z "$CURRENT_SV" ]; then
-    echo "    无法读取 /etc/NIXOS 的原系统版本，按共享值 ${SHARED_SV} 继续"
-  elif [ "$CURRENT_SV" != "$SHARED_SV" ]; then
+    echo "    无法读取 /etc/NIXOS 的原系统版本，按目标配置值 ${TARGET_SV} 继续"
+  elif [ "$CURRENT_SV" != "$TARGET_SV" ]; then
     cat >&2 <<EOF
-    ⚠️  目标系统原 stateVersion 为 ${CURRENT_SV}，本仓库共享值为 ${SHARED_SV}（profiles/nixos-base.nix）。
+    ⚠️  目标系统原 stateVersion 为 ${CURRENT_SV}，${TARGET} 的配置值为 ${TARGET_SV}。
         stateVersion 不应随配置迁移而变化：请先在主机入口（hosts/<hostname>/default.nix）加
         system.stateVersion = lib.mkForce "${CURRENT_SV}"; 保留原值后重跑本脚本（见 AGENTS.md / README）。
 EOF
@@ -356,7 +358,7 @@ EOF
       die "非交互终端且 stateVersion 不一致，已中止。"
     fi
   else
-    echo "    原系统 stateVersion：${CURRENT_SV}，与共享值 ${SHARED_SV} 一致，继续"
+    echo "    原系统 stateVersion：${CURRENT_SV}，与目标配置值 ${TARGET_SV} 一致，继续"
   fi
 fi
 
