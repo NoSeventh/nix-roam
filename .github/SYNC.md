@@ -8,7 +8,7 @@ Gitee 是主仓库，GitHub Actions 在每小时第 17、47 分钟拉取所有�
 ## push 前本地拦截（可选钩子）
 
 GitHub 侧 `eval` workflow 在同步之后运行，属事后报警。仓库自带 pre-push 钩子
-把 CI 第一层（五输出求值）前移到 push 时，一次性启用：
+把 CI 第一层（两个 Linux 输出求值）前移到 push 时，一次性启用：
 
 ```bash
 git config core.hooksPath .githooks
@@ -16,7 +16,7 @@ git config core.hooksPath .githooks
 
 钩子按 pre-push stdin 协议中的 local SHA 检查待推送 Git 快照：纯已知非输入
 增量、删除与空差异跳过；求值输入、新分支或远端 SHA 缺失则检查该提交的
-默认五输出（并行求值，不构建）。多 ref 全部处理，相同 commit 去重，
+默认两个 Linux 输出（并行求值，不构建）。多 ref 全部处理，相同 commit 去重，
 annotated tag 先解析到 commit；任一输出失败即拦 push，全部检查完才退出。
 未提交修改、当前 HEAD 与 ignored `local.*.json` 不能替代待推送快照；
 本机选配另外运行 `roam check`。机制见 [roam.md](../docs/roam.md#pre-push验证推送快照)。

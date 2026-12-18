@@ -1,2 +1,15 @@
-# Standalone agents: applications only; services belong to the host OS.
-args: import ./packages.nix args
+{ pkgs, ... }:
+{
+  home.packages = with pkgs; [
+    # AI Agent 工具
+    cc-switch
+    agent-browser
+    codex
+    deepseek-harness
+    opencode-desktop
+
+    # AI 聊天客户端
+    cherry-studio
+    sillytavern
+  ];
+}

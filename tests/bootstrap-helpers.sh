@@ -116,5 +116,35 @@ fi
 ); rc=$?
 expect_rc 'su_root：su 失败 rc 透传' 3 "$rc"
 
+# Isolate platform guards. The fixture has no meta.json and cannot install.
+mkdir -p "$WORK/repo/bootstrap"
+: >"$WORK/repo/flake.nix"
+for entry in bootstrap linux; do
+  sed "s|/etc/NIXOS|$WORK/NIXOS|g" "$REPO/bootstrap/$entry.sh" >"$WORK/repo/bootstrap/$entry.sh"
+done
+{
+  printf '#!%s\n' "$BASH"
+  cat <<'EOF'
+case "$1" in
+  -s) echo "$TEST_OS" ;;
+  -r) echo "$TEST_RELEASE" ;;
+  -m) echo x86_64 ;;
+esac
+EOF
+} >"$WORK/bin/uname"
+chmod +x "$WORK/bin/uname"
+check_guard() {
+  local out rc
+  out="$(PATH="$WORK/bin:$PATH" XDG_STATE_HOME="$WORK/state" TEST_OS="$1" TEST_RELEASE="$2" \
+    bash "$WORK/repo/bootstrap/bootstrap.sh" aarch64-linux </dev/null 2>&1)"
+  rc=$?
+  if [ "$rc" = 1 ] && [[ "$out" = *"$3"* ]]; then ok "$4"; else bad "$4 ($out)"; fi
+}
+check_guard Darwin stub archive/multi-platform 'bootstrap：拒绝非 Linux'
+check_guard Linux 4.4-Microsoft WSL1 'bootstrap：拒绝 WSL1'
+check_guard Linux 6.18-microsoft-standard-WSL2 aarch64-linux 'bootstrap：WSL2 透传目标并拒绝跨架构激活'
+: >"$WORK/NIXOS"
+check_guard Linux stub archive/multi-platform 'bootstrap：拒绝系统版宿主'
+
 printf 'bootstrap-helpers: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -20,14 +20,11 @@ cat >"$WORK/flake.nix" <<'EOF'
 {
   outputs = { self }: let
     bad = builtins.readFile ./kind == "broken\n";
-    localOverride = builtins.pathExists ./local.nixos.json;
+    localOverride = builtins.pathExists ./local.x86_64-linux.json;
     drv = if bad && !localOverride then throw "snapshot broken" else "/nix/store/fixture.drv";
   in {
-    nixosConfigurations.nixos.config.system.build.toplevel.drvPath = drv;
-    nixosConfigurations.wsl.config.system.build.toplevel.drvPath = "/nix/store/fixture.drv";
-    homeConfigurations.x86_64-linux.activationPackage.drvPath = "/nix/store/fixture.drv";
+    homeConfigurations.x86_64-linux.activationPackage.drvPath = drv;
     homeConfigurations.aarch64-linux.activationPackage.drvPath = "/nix/store/fixture.drv";
-    homeConfigurations.aarch64-darwin.activationPackage.drvPath = "/nix/store/fixture.drv";
   };
 }
 EOF
@@ -58,7 +55,7 @@ git -C "$WORK" checkout -q master
 # 工作树/索引里的修复以及 ignored local 选配不能把 BROKEN 快照救活。
 printf 'dirty repair\n' >"$WORK/kind"
 git -C "$WORK" add kind
-printf '{"modules":[]}\n' >"$WORK/local.nixos.json"
+printf '{"modules":[]}\n' >"$WORK/local.x86_64-linux.json"
 LOG="$TMP/nix.log"
 export LOG REAL_NIX
 {
@@ -83,7 +80,7 @@ root="${root//%23/#}"
 root="${root//%3F/\?}"
 root="${root//%25/%}"
 kind="$(git -C "$root" show "$revision:kind")"
-if [ "$kind" = broken ] && [ "$attr" = nixosConfigurations.nixos.config.system.build.toplevel.drvPath ]; then
+if [ "$kind" = broken ] && [ "$attr" = homeConfigurations.x86_64-linux.activationPackage.drvPath ]; then
   printf 'snapshot broken\n' >&2
   exit 4
 fi
@@ -112,24 +109,24 @@ run_hook() {
 }
 run_hook "$(line "$BROKEN" "$BASE")"
 expect_eq 'snapshot：待推送坏提交被拦，HEAD/索引/工作树/local 的修复不掩盖' "$RC" 1
-expect_eq 'snapshot：坏输出不截断其余四输出' "$(wc -l <"$LOG" | tr -d ' ')" 5
+expect_eq 'snapshot：坏输出不截断另一个输出' "$(wc -l <"$LOG" | tr -d ' ')" 2
 expect_eq 'snapshot：求值固定为协议里的 SHA' "$(cut -d ' ' -f1 "$LOG" | sort -u)" "$BROKEN"
 
 printf 'broken\n' >"$WORK/kind"
 git -C "$WORK" add kind
 run_hook "$(line "$GOOD" "$BROKEN")"
 expect_eq 'snapshot：工作树/索引的坏修改不污染好提交' "$RC" 0
-expect_eq 'snapshot：好提交五输出齐全' "$(wc -l <"$LOG" | tr -d ' ')" 5
+expect_eq 'snapshot：好提交两个 Linux 输出齐全' "$(wc -l <"$LOG" | tr -d ' ')" 2
 run_hook "$(line "$SIDE" "$BASE" refs/heads/side)
 $(line "$GOOD" "$BROKEN" refs/heads/other)"
 expect_eq 'snapshot：多 ref 任一失败即拦' "$RC" 1
-expect_eq 'snapshot：失败后其它提交仍完整检查' "$(wc -l <"$LOG" | tr -d ' ')" 10
+expect_eq 'snapshot：失败后其它提交仍完整检查' "$(wc -l <"$LOG" | tr -d ' ')" 4
 expect_eq 'snapshot：多 ref 含非 HEAD 祖先的分叉快照' "$(cut -d ' ' -f1 "$LOG" | sort -u)" "$(printf '%s\n%s\n' "$SIDE" "$GOOD" | sort)"
 run_hook "$(line "$GOOD" "$BROKEN")
 $(line "$GOOD" "$Z" refs/heads/other)
 $(line "$TAG" "$Z" refs/tags/release)"
 expect_eq 'snapshot：同 SHA 与 annotated tag 都可推送' "$RC" 0
-expect_eq 'snapshot：同一 commit（含 tag peel）只求值五次' "$(wc -l <"$LOG" | tr -d ' ')" 5
+expect_eq 'snapshot：同一 commit（含 tag peel）只求值两次' "$(wc -l <"$LOG" | tr -d ' ')" 2
 run_hook "$(line "$DOCS" "$GOOD")
 $(line "$Z" "$BASE" refs/heads/deleted)"
 expect_eq 'snapshot：文档与删除 ref 放行' "$RC" 0
@@ -139,13 +136,13 @@ expect_eq 'snapshot：空 stdin 放行' "$RC" 0
 expect_eq 'snapshot：空 stdin 不求值' "$(wc -l <"$LOG" | tr -d ' ')" 0
 run_hook "$(line "$GOOD" "$MISSING")"
 expect_eq 'snapshot：远端 SHA 缺失仍检查本地快照' "$RC" 0
-expect_eq 'snapshot：diff 失败保守检查五输出' "$(wc -l <"$LOG" | tr -d ' ')" 5
+expect_eq 'snapshot：diff 失败保守检查两个 Linux 输出' "$(wc -l <"$LOG" | tr -d ' ')" 2
 run_hook "$(line "$MISSING" "$Z")"
 expect_eq 'snapshot：本地 SHA 缺失拦 push' "$RC" 1
 expect_eq 'snapshot：本地 SHA 缺失不回退到 HEAD' "$(wc -l <"$LOG" | tr -d ' ')" 0
 run_hook "$(line "$MISSING" "$Z")
 $(line "$GOOD" "$BROKEN" refs/heads/other)"
 expect_eq 'snapshot：无效本地 ref 与其它 ref 混合仍拦 push' "$RC" 1
-expect_eq 'snapshot：本地 ref 缺失不截断其它提交检查' "$(wc -l <"$LOG" | tr -d ' ')" 5
+expect_eq 'snapshot：本地 ref 缺失不截断其它提交检查' "$(wc -l <"$LOG" | tr -d ' ')" 2
 printf 'prepush-snapshots: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

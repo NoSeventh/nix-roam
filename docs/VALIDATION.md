@@ -5,9 +5,31 @@
 判断标准与常用手法：
 
 - 对 Nix 改动：解析编辑过的文件 → 求值受影响的选项 / 派生 → 构建对应目标。不把「求值通过」当「构建通过」，不把「构建通过」当「激活通过」，也不把当前主机上找到的命令当作另一目标包内容的证据。
-- 「纯重构」用五输出 drvPath 前后对比验证（干净树 vs 干净树）：`nix eval --raw .#<target>.drvPath`。注意 HM 侧 `programs.*` 子选项「显式设置为空值」与「未设置」可能生成不同文本（曾见于 `programs.bash.initExtra`：空串会多出一个换行），布尔注入必须用属性集级 `lib.optionalAttrs` 而非字符串级 `lib.optionalString`。
-- 测试断言不得隐含宿主假设：凡被测路径消费宿主探测（`is_nixos` / `uname` 等），桩内一律钉死其返回值——否则用例语义随运行宿主漂移（2026-09-28 gc 用例在真 NixOS 上假失败一次后立此规矩，836e59f；且新脚本测试应在第二个宿主上跑过一遍才算数）。
+- 「纯重构」用两个 Linux 输出 drvPath 前后对比验证（干净树 vs 干净树）：`nix eval --raw .#<target>.drvPath`。注意 HM 侧 `programs.*` 子选项「显式设置为空值」与「未设置」可能生成不同文本（曾见于 `programs.bash.initExtra`：空串会多出一个换行），布尔注入必须用属性集级 `lib.optionalAttrs` 而非字符串级 `lib.optionalString`。
+- 测试断言不得隐含宿主假设：凡被测路径消费宿主探测（`uname` 等），桩内一律钉死其返回值——否则用例语义随运行宿主漂移（2026-09-28 gc 用例在真 NixOS 上假失败一次后立此规矩，836e59f；且新脚本测试应在第二个宿主上跑过一遍才算数）。
 - 对纯文档改动：检查源一致性、本地链接、被删路径的引用与 `git diff --check`，无需重建或激活。
+
+## 2026-12-19 Linux 主线交付复核
+
+宿主为 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 2.35.2，`/etc/NIXOS` 不存在。复核了本地归档 `archive/multi-platform` 的提交和本机选配，均未变化。
+
+隔离 Git 快照上的 `bash tests/linux-matrix.sh --build` 通过，包括错误选配、10 个模块逐个求值、全开构建、编辑器命令和四款终端的配置检查。随后修正 Ghostty 校验时重新打开标准错误导致重定向日志被截断的问题。在桌面和全开产物上单独复测终端检查，确认保留此前的日志，临时无效的 Ghostty 配置仍能报告错误并返回非零。
+
+全部 Nix 文件解析成功，19 个改动的 Nix 文件通过格式检查。脚本测试 339 项、真实 Nix 推送快照测试 20 项和 `nix flake check` 全部通过。再次离线构建默认与本机 `mnt + android` 的 x86_64 产物，路径与下方记录一致。桌面和全开产物均通过无图形会话的终端配置检查。ARM64 默认输出仅求值。未激活配置，未测试真实桌面登录或 SSHFS 远端连接，未推送。
+
+## 2026-12-18 主线精简为 Linux Nix + Home Manager
+
+宿主为 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 2.35.2，`/etc/NIXOS` 不存在。原多系统版本完整保存在本地 `archive/multi-platform`（`d4e6df9`）。以下验证均未激活配置，未推送远端。
+
+- `master` 保留两个 Linux Home Manager 输出和 `home.stateVersion = "26.11"`。移除了系统与 Darwin 配置、关联引导和命令分支。移除 Hermes 与 NixOS-WSL 输入后，锁中保留的 7 个节点与归档版的 locked 字段逐项相同。逐项去掉三条原有不安全包例外均未改变当时全开组合的 drvPath，全部移除后重新验证。
+- 在解决下述 Vim 冲突前，分别求值归档版与精简版的 x86_64 默认、本机 `mnt + android` 和原有 9 模块全开组合。对比包路径集合、托管文件名、会话变量、PATH、Bash 别名和初始化内容、用户及 Nix 设置。保留全部原有应用，去掉 `mnt` 重复声明的 SSHFS。`roam` 已重建，SDK 包装脚本的注释变化使包装路径和相应会话变量路径变化，实际 SDK 和 `sdkmanager` 仍指向同一位置。
+- x86_64 默认与本机配置使用 `nix build --no-link` 构建成功（`70jpzmcj…` 和 `f342f420…`）。对比原默认产物 `276cscfy…` 和原本机产物 `w8l6j78s…`，`home-path/bin` 分别为 271 和 324 个同名条目。`home-files` 的内容差异限于 Fastfetch 删除 macOS 条件以及本机 `.profile` 的会话脚本路径。新旧产物均实测 Neovim 0.12.7，本机 adb 为 37.0.0p1。
+- 通过格式与解析检查、`bash tests/run-all.sh` 339 项、`bash tests/prepush-snapshots.sh --real-nix` 20 项、`nix flake check` 四项 x86_64 检查。`nix flake check --all-systems --no-build` 和构建产物中的 `roam check x86_64-linux aarch64-linux` 通过。ARM64 只求值。核对本地文档链接、工作流 YAML 与 shell 语法、`git diff --check`。
+- 在隔离 Git 快照运行 `bash tests/linux-matrix.sh`。10 个模块在 x86_64 逐个求值和全开求值成功，空配置与全开配置的输入法、终端、Android 和挂载开关符合预期。错误 host、未知模块、错误 modules 类型均被拒绝。真实 `local.x86_64-linux.json` 与重构前逐字节相同。
+- 在隔离副本中构建 x86_64 的 `input-method + terminals`。WezTerm 旧配置在无图形会话的 WSL2 中会因读取配置时枚举 GPU 而崩溃。删除这一行并保留 WebGPU 偏好后重新构建（`vd6p9gq8…`）。`bash tests/terminal-configs.sh <产物路径>` 通过，Alacritty、Ghostty、Kitty 与 WezTerm 均能读取配置，WezTerm 的 Leader 仍为 Alt+Ctrl+Space。默认 CLI 和本机选配都没有启用该模块。
+- 全开实际构建暴露出 `dev` 的 Vim 与 Nixvim 同时提供 `bin/vim`。将经典 Vim 的入口改为 `vim-classic`，其余工具链接回原始包，避免 `vimdiff` 等相对链接失效。重新构建 x86_64 的 `dev` 单开（`irvnqzsl…`）与全部 10 模块（`68kh4278…`）均成功。两份产物实测 `vi`、`vim`、`nvim` 为 Neovim 0.12.7，`vim-classic` 和 `vimdiff` 为 Vim 9.2。全开产物也通过四款终端配置检查。缓存下载曾遇到超时、限流和连接中断，通过命令行临时调整镜像顺序、超时和并发完成，未修改持久设置。
+
+未执行真实安装、激活、登录、SSHFS 远端连接或桌面交互测试。没有在 ARM 硬件上构建，未触发远端 CI。下方历史记录沿用当时的路径和平台范围，可在归档分支中查阅旧实现。
 
 ## 2026-12-14 稳定包集、Nixvim 和共享 stateVersion 升到 26.11
 

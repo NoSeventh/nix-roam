@@ -1,2 +1,11 @@
-# Standalone proxy: applications only; services belong to the host OS.
-args: import ./packages.nix args
+{ pkgs, pkgs-stable, ... }:
+{
+  home.packages = with pkgs; [
+    pkgs-stable.mihomo
+    pkgs-stable.clash-verge-rev
+    pkgs-stable.clash-nyanpasu
+    pkgs-stable.sing-box
+    pkgs-stable.v2rayn
+    pkgs-stable.proxypin
+  ];
+}

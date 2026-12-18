@@ -67,22 +67,8 @@ in
           (
             mkEntry "blue" "Operating System Age" "disk"
             // {
-              condition = {
-                "!system" = "macOS";
-              };
               keyIcon = "";
               folders = "/";
-              format = "{create-time:10} [{days} days]";
-            }
-          )
-          (
-            mkEntry "blue" "Operating System Age" "disk"
-            // {
-              condition = {
-                system = "macOS";
-              };
-              keyIcon = "";
-              folders = "/System/Volumes/VM";
               format = "{create-time:10} [{days} days]";
             }
           )

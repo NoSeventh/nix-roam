@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# pre-push：差异门控 + 待推送 Git 快照的默认五输出并行求值。
+# pre-push：差异门控 + 待推送 Git 快照的默认两个 Linux 输出并行求值。
 # SHA 来自 stdin 协议，不能用当前 HEAD/工作树/本机 local 选配替代。
 # 多 ref 逐个检查、同一 commit 去重；任一失败拦 push。只求值，不构建。
-# EVAL_SKIP_RE 仅列确定不进五输出的路径，清单外一律检查；tests/prepush-gate.sh
+# EVAL_SKIP_RE 仅列确定不进两个 Linux 输出的路径，清单外一律检查；tests/prepush-gate.sh
 # 审计该清单与 Nix 引用不交叉。机制与历史见 docs/roam.md、.github/SYNC.md。
 # 启用：git config core.hooksPath .githooks；单次绕过：git push --no-verify。
 set -euo pipefail
@@ -74,11 +74,8 @@ snapshot_ref() {
 check_revision() (
   local ref tmp attr i=0 rc=0 pid
   local attrs=(
-    nixosConfigurations.nixos.config.system.build.toplevel
-    nixosConfigurations.wsl.config.system.build.toplevel
     homeConfigurations.x86_64-linux.activationPackage
     homeConfigurations.aarch64-linux.activationPackage
-    homeConfigurations.aarch64-darwin.activationPackage
   )
   local pids=()
   ref="$(snapshot_ref "$1" "$2")"
@@ -87,7 +84,7 @@ check_revision() (
   # nix 进程直接后台运行，信号时可终止并等待所有子进程再清理日志。
   trap 'for pid in ${pids[*]:-}; do kill "$pid" 2>/dev/null || true; done; wait; exit 130' INT
   trap 'for pid in ${pids[*]:-}; do kill "$pid" 2>/dev/null || true; done; wait; exit 143' TERM
-  printf 'pre-push: 检查待推送提交 %s（默认五输出，并行求值）\n' "$2"
+  printf 'pre-push: 检查待推送提交 %s（默认两个 Linux 输出，并行求值）\n' "$2"
   for attr in "${attrs[@]}"; do
     nix eval --raw "$ref#${attr}.drvPath" >"$tmp/$i.out" 2>"$tmp/$i.err" &
     pids+=("$!")
@@ -103,7 +100,7 @@ check_revision() (
     i=$((i + 1))
   done
   if [ "$rc" -eq 0 ]; then
-    printf 'pre-push: 提交 %s 默认五输出全部通过\n' "$2"
+    printf 'pre-push: 提交 %s 默认两个 Linux 输出全部通过\n' "$2"
   else
     printf 'pre-push: 提交 %s 存在失败输出\n' "$2" >&2
   fi
@@ -116,7 +113,7 @@ pre_push() {
   if revisions="$(eval_revisions)"; then :; else rc=1; fi
   if [ -z "$revisions" ]; then
     [ "$rc" -eq 0 ] || return "$rc"
-    printf 'pre-push: 推送增量全部为已知非求值输入或删除/空差异，跳过五输出求值\n'
+    printf 'pre-push: 推送增量全部为已知非求值输入或删除/空差异，跳过两个 Linux 输出求值\n'
     return 0
   fi
   printf 'pre-push: 本机选配与未提交修改不进入推送验证；本机环境另用 roam check 验证\n'

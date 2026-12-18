@@ -5,11 +5,10 @@
 # 映射。未知目标即 die——cmd_check 解析期借它做即时校验）
 check_attr() {
   case "$1" in
-    nixos | wsl) printf 'nixosConfigurations.%s.config.system.build.toplevel' "$1" ;;
-    x86_64-linux | aarch64-linux | aarch64-darwin)
+    x86_64-linux | aarch64-linux)
       printf 'homeConfigurations.%s.activationPackage' "$1"
       ;;
-    *) die "未知目标：$1（可用：nixos wsl x86_64-linux aarch64-linux aarch64-darwin，缺省=当前宿主）" ;;
+    *) die "未知目标：$1（可用：x86_64-linux aarch64-linux，缺省=当前宿主）" ;;
   esac
 }
 

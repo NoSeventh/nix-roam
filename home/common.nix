@@ -1,13 +1,5 @@
-# home/common.nix
-#
-# 跨平台、纯 CLI 的 Home Manager 核心配置。
-# 被 home/default.nix（NixOS）与 home/standalone-{linux,darwin}.nix（非 NixOS）共同导入。
-# 零 GUI 假设：NixOS / WSL / 普通 Linux / macOS 均可运行。
-{ config, pkgs, inputs, lib, ... }:
-
-let
-  isLinux = pkgs.stdenv.hostPlatform.isLinux;
-in
+# Linux CLI defaults. Keep desktop integration in optional modules.
+{ config, pkgs, inputs, ... }:
 {
   imports = [
     inputs.nixvim.homeModules.nixvim
@@ -25,12 +17,6 @@ in
   };
 
   # --- 2. Bash ---
-  # 切换入口不走别名：hms（standalone 函数）与 nrs（NixOS 别名）已于 2026-09-28 移除，
-  # 由 roam 统一 CLI 的 switch 子命令替代（packages/roam.sh，四安装点共享、宿主分发、
-  # 含 meta.json 用户守卫；两条替代分支均已实机验证，见 docs/VALIDATION.md）。
-  # 教训存档：往本属性集注入平台条件键时必须属性集级 lib.optionalAttrs 门控，而非对
-  # 字符串选项 lib.optionalString 置空串——HM 对「显式空串」与「未设置」生成的 bashrc
-  # 不同（多一个空行），会平移整个闭包哈希（VALIDATION.md 判断标准一节）。
   programs.bash = {
     enable = true;
     enableCompletion = true;
@@ -54,8 +40,6 @@ in
       workfs = "cd ~/mnt/juno/workfs2/juno/xuqihao";
       lustrefs = "cd ~/mnt/juno/lustrefs/juno26/users/xuqihao";
       root = "root -l";
-    } // lib.optionalAttrs isLinux {
-      # Linux 专用：macOS 上无 distrobox，不注入避免误用
       archbox = "distrobox enter archbox";
       susebox = "distrobox enter susebox";
       fedorabox = "distrobox enter fedorabox";

@@ -1,4 +1,3 @@
-# Shared user defaults for NixOS desktop and opt-in standalone Linux desktops.
 { ... }:
 
 {

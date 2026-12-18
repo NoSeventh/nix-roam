@@ -9,7 +9,7 @@
 # 域名+路径段）。裸旧名允许两类合法存留，本测试放行：
 #   1) bootstrap 脚本「既有检出识别」的 alternation grep -qE 'nixos-niri-noctalia|nix-roam'
 #      ——识别旧名时代克隆的 remote.origin.url（无 URL 前缀，是匹配模式非取用目标，
-#      删掉会使旧检出被当作异物重克隆）；下方另有计数断言钉死这 4 处不被误清理。
+#      删掉会使旧检出被当作异物重克隆）；下方另有计数断言钉死这 2 处不被误清理。
 #   2) docs/VALIDATION.md 的历史记录（如实记载需要；日期记录不是取用入口）。
 # 本文件自身含模式串（作为检查针），亦在排除之列。
 set -u
@@ -60,9 +60,9 @@ else
   bad "旧名可取用 URL 残留于：$violations（改为 nix-roam；识别旧检出的 alternation 除外）"
 fi
 
-# --- 计数断言：4 处既有检出识别 alternation 不被「顺手清理」---
+# --- 计数断言：2 处既有检出识别 alternation 不被「顺手清理」---
 alt="$(cat "$REPO"/bootstrap/*.sh 2>/dev/null)"
-expect_count 'bootstrap 保留 4 处旧名检出识别 alternation' "$alt" "nixos-niri-noctalia|nix-roam" 4
+expect_count 'bootstrap 保留 2 处旧名检出识别 alternation' "$alt" "nixos-niri-noctalia|nix-roam" 2
 
 # --- 自检：新名取用入口在位（改名后一键安装/克隆入口不得失踪）---
 readme_body="$(cat "$REPO/README.md" 2>/dev/null)"

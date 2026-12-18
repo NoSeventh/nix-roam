@@ -56,11 +56,11 @@ line() { printf 'refs/heads/master %s refs/heads/master %s' "$1" "$2"; }
 g() { printf '%s\n' "$1" | gate_needed; }
 
 # --- 清单外文件 → 拦下（rc 0）：显式输入、未知路径、目录导入内非 .nix 文件 ---
-for hit in 'home/common.nix' 'modules/desktop/core.nix' \
-  'hosts/nixos/hardware-configuration.nix' 'flake.lock' 'meta.json' \
+for hit in 'home/common.nix' 'modules/input-method/home.nix' \
+  'modules/registry.json' 'flake.lock' 'meta.json' \
   'packages/roam.sh' 'packages/roam-completion.bash' \
-  'dotfiles/kitty/kitty.conf' \
-  'hosts/nixos/notes.txt' 'data.json' 'README.md
+  'dotfiles/.config/kitty/kitty.conf' \
+  'modules/unknown/notes.txt' 'data.json' 'README.md
 flake.nix'; do
   GIT_STUB_DIFF="$hit"
   g "$(line "$L" "$R")"; rc=$?
@@ -124,9 +124,9 @@ expect_rc 'gate：空 stdin（无可推送增量）放行' 1 "$rc"
 
 # --- 静态审计：黑名单与 Nix 引用不得交叉 ---
 # 黑名单的反向风险是「Nix 开始引用清单内路径」（readFile ./docs/foo.txt、
-# import ./tests/bar.nix 之类）——该文件改动会移动五输出 drvPath 而门控放行。
+# import ./tests/bar.nix 之类）——该文件改动会移动两个 Linux 输出 drvPath 而门控放行。
 # grep 级钉住两件事：全仓 .nix 的相对路径字面量指向清单目录的引用仅 flake.nix
-# 对 ${./tests} 的一处（checks 专用，不进五输出闭包）；清单目录内不存在 .nix
+# 对 ${./tests} 的一处（checks 专用，不进两个 Linux 输出闭包）；清单目录内不存在 .nix
 # 文件（藏不进 import）。
 if [ -n "${EVAL_SKIP_RE:-}" ]; then
   ok "EVAL_SKIP_RE 已定义（黑名单非空）"
@@ -141,7 +141,7 @@ else
 fi
 n_nix="$(find "$REPO/.github" "$REPO/.githooks" "$REPO/bootstrap" "$REPO/docs" "$REPO/tests" -name '*.nix' 2>/dev/null | grep -c . || true)"
 if [ "$n_nix" = 0 ]; then
-  ok "清单目录内无 .nix 文件（import 不进五输出闭包）"
+  ok "清单目录内无 .nix 文件（import 不进两个 Linux 输出闭包）"
 else
   bad "清单目录内发现 $n_nix 个 .nix（被 import 即成求值输入而门控放行——移出或改清单）"
 fi

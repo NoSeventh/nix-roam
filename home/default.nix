@@ -1,102 +1,70 @@
-# home/default.nix
-#
-# NixOS 模式下的 Home Manager 入口（作为 home-manager.users.<user> 导入）。
-# = common（便携 CLI 核心）+ GUI HM 模块（仅 NixOS 桌面）+ GUI 终端 dotfiles + 用户信息。
-{ username, stateVersion, ... }:
-
+{ config, lib, pkgs, pkgs-stable, hostKey, ... }:
+let
+  selection = import ../lib/selection.nix;
+  selected = selection.forHost hostKey;
+in
 {
   imports = [
     ./common.nix
-    ./input-method-defaults.nix
+    ./nix-cn.nix
+    selection.metaModule
+  ] ++ selected.files;
+
+  roam.selectedModules = selected.names;
+  home.packages = import ../packages/cli-dev.nix { inherit pkgs pkgs-stable; };
+
+  # Token 由 bootstrap/linux.sh 交互写入仓库外的私有文件，避免进入 Git 或 Nix store。
+  nix.extraOptions = ''
+    !include ${config.home.homeDirectory}/.config/nix/github-access-tokens.conf
+  '';
+
+  # 单用户 Nix 安装（bootstrap/linux.sh 的 NIX_INSTALL_MODE=single）没有系统级
+  # /etc/profile.d/nix-daemon.sh 钩子，其 PATH 挂钩由安装器写进用户 dotfile —— 而 bash
+  # 登录链（.profile/.bash_profile/.bashrc）恰由 HM 托管接管，激活即失效（2026-09-24
+  # ArchLinux-WSL 首次 single 模式安装实测踩中）。故在此显式把用户 profile 放进
+  # sessionPath；多用户安装上该目录本就经 nix-daemon.sh 在 PATH 里，重复无害。
+  home.sessionPath = [
+    "${config.home.homeDirectory}/.nix-profile/bin"
   ];
 
-  # 用户信息（username / stateVersion 由 flake 单点定义，经 specialArgs 注入）
-  home = {
-    inherit username stateVersion;
-    homeDirectory = "/home/${username}";
-  };
+  # 非 bash 登录 shell 的会话环境兜底：
+  # 不启用 programs.zsh / programs.fish、不接管 rc 文件，只在每次激活时幂等地追加带守卫的
+  # 加载段（不改其余内容；不需要时删掉该段即可退出）。bash 登录链（.profile/.bash_profile）
+  # 由 HM 自管，不经过这里。
+  # zsh 与 fish 均按「实际使用」门控：登录 shell 是它、或其 rc 文件已存在才追加 ——
+  # 不为没用到的 shell 凭空创建文件，bash-only 机器激活后不留痕。
+  # zsh 可直接 source POSIX 语法的 hm-session-vars.sh；fish 不行 —— 装了 bass 则完整加载，
+  # 否则仅把 nix profile 加入 PATH（保证工具可用；完整变量需 bash/zsh 或安装 bass）。
+  home.activation.loadHMVarsInZsh = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    zsh_in_use=0
+    case "''${SHELL:-}" in
+      *zsh) zsh_in_use=1 ;;
+      *) [ -f "$HOME/.zshrc" ] && zsh_in_use=1 ;;
+    esac
+    if [ "$zsh_in_use" = "1" ] && ! grep -qF 'hm-session-vars.sh' "$HOME/.zshrc" 2>/dev/null; then
+      if printf '\n# Home Manager session variables (appended by nix-roam; safe to remove)\nif [ -f "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" ]; then\n  . "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh"\nfi\n' >> "$HOME/.zshrc" 2>/dev/null; then
+        echo "  ~/.zshrc: 已追加 Home Manager 会话环境加载（其余内容未改动）"
+      else
+        echo "  警告：无法写入 ~/.zshrc，zsh 会话将缺少 HM 环境变量" >&2
+      fi
+    fi
+  '';
 
-  # --- GUI 终端（仅 NixOS 桌面；非 NixOS 由原生系统负责） ---
-  programs.alacritty = {
-    enable = true;
-    settings = {
-      font = {
-        size = 12.0;
-        bold = { family = "JetBrains Mono"; style = "Heavy"; };
-        italic = { family = "JetBrains Mono"; style = "Medium Italic"; };
-        bold_italic = { family = "JetBrains Mono"; style = "Heavy Italic"; };
-        normal = { family = "JetBrains Mono"; style = "Medium"; };
-      };
-      window = {
-        decorations = "Full";
-        dynamic_padding = false;
-        opacity = 0.9;
-      };
-      scrolling = {
-        history = 1000;
-        multiplier = 5;
-      };
-      selection = {
-        save_to_clipboard = true;
-      };
-    };
-  };
-
-  programs.ghostty = {
-    enable = true;
-    settings = {
-      theme = "TokyoNight";
-      background-opacity = "0.9";
-    };
-  };
-
-  programs.fuzzel = {
-    enable = true;
-    settings = {
-      main = {
-        font = "JetBrains Mono 12";
-      };
-      colors = {
-        background = "#000000cc";
-        text = "ffffffff";
-      };
-    };
-  };
-
-  services.xsettingsd = {
-    enable = true;
-    settings = {
-      "Gtk/CursorThemeName" = "Bibata-Modern-Blue";
-      "Gtk/CursorThemeSize" = 24;
-      "Gtk/FontName" = "JetBrains Mono 24";
-      "Gtk/WindowScalingFactor" = 2;
-      "Xft/Antialias" = 1;
-      "Xft/Hinting" = 1;
-      "Xft/HintStyle" = "hintfull";
-      "Xft/RGBA" = "rgb";
-      "Xft/DPI" = 196608;
-    };
-  };
-
-  # --- GUI 终端与合成器 dotfiles（仅 NixOS 桌面） ---
-  home.file = {
-    ".config/kitty" = {
-      source = ../dotfiles/.config/kitty;
-      recursive = true;
-    };
-    ".config/wezterm" = {
-      source = ../dotfiles/.config/wezterm;
-      recursive = true;
-    };
-    # 主合成器：config.kdl 内 include "./noctalia.kdl" 是相对路径，需整目录部署才能解析
-    ".config/niri" = {
-      source = ../dotfiles/.config/niri;
-      recursive = true;
-    };
-    # Hyprland fallback 会话配置（programs.hyprland 在 modules/desktop/niri.nix 启用）
-    ".config/hypr" = {
-      source = ../dotfiles/.config/hypr;
-      recursive = true;
-    };
-  };
+  # fish（门控条件同上：登录 shell 是 fish，或 config.fish 已存在）。
+  home.activation.loadHMVarsInFish = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    FISH_CONFIG="$HOME/.config/fish/config.fish"
+    fish_in_use=0
+    case "''${SHELL:-}" in
+      *fish) fish_in_use=1 ;;
+      *) [ -f "$FISH_CONFIG" ] && fish_in_use=1 ;;
+    esac
+    if [ "$fish_in_use" = "1" ] && ! grep -qF 'hm-session-vars.sh' "$FISH_CONFIG" 2>/dev/null; then
+      mkdir -p "$(dirname "$FISH_CONFIG")"
+      if printf '\n# Home Manager session env (appended by nix-roam; safe to remove)\nif type -q bass\n  bass source $HOME/.nix-profile/etc/profile.d/hm-session-vars.sh\nelse\n  fish_add_path -g $HOME/.nix-profile/bin\nend\n' >> "$FISH_CONFIG" 2>/dev/null; then
+        echo "  $FISH_CONFIG: 已追加 Home Manager 会话环境加载（bass 缺失时仅加 PATH）"
+      else
+        echo "  警告：无法写入 $FISH_CONFIG，fish 会话将缺少 HM 环境" >&2
+      fi
+    fi
+  '';
 }

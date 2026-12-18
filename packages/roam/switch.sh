@@ -3,27 +3,8 @@
 # shellcheck disable=SC2034
 # --- 3. 子命令 ---
 cmd_switch() {
-  local rc target u short
+  local target u
   repo_check
-  if is_nixos; then
-    command -v nh >/dev/null 2>&1 \
-      || die "未找到 nh（NixOS 侧经 packages/cli-dev.nix 共享列表落系统位；首次进入闭包前可先 sudo nixos-rebuild switch --flake path:./.#<主机名> 自举一次）"
-    nixos_preflight
-    short="$(uname -n)"
-    short="${short%%.*}"
-    # path:./. 引用让本机 local.<主机键>.json 选配进求值；-H 显式点名输出——
-    # path: 引用下 nh 按引用串推断主机的默认行为不再可靠（目录名约定不再适用）。
-    if run_logged switch nh os switch --diff always -H "$short" path:./. "$@"; then
-      return 0
-    else
-      rc=$?
-      if is_wsl; then
-        printf 'roam: nh 退出码 %s。NixOS-WSL 下 stc exit 4 时世代可能未落盘：\n' "$rc" >&2
-        printf '  Windows 侧 wsl --shutdown 后重试；或 sudo nixos-rebuild switch --flake path:./.#wsl 补落世代（见 AGENTS.md）\n' >&2
-      fi
-      return "$rc"
-    fi
-  fi
   u="$(meta_username)"
   [ "$(id -un)" = "$u" ] \
     || die "当前用户是 $(id -un)，不是 $u；拒绝切换（本地用户名在 meta.json 单点定义）"
@@ -33,12 +14,7 @@ cmd_switch() {
   # nh 4.4.2 把裸 .#attr 解析成 packages.<system>.<attr> 简写而非 homeConfigurations
   # 属性，须用 --configuration 显式点名 + 位置参数传 flake（nh 上游 master 已改，
   # 以锁定 nixpkgs 的实际行为为准）。path:./. 引用 = 含本机 local 选配的视图。
-  if run_logged switch nh home switch --diff always --configuration "$target" path:./. "$@"; then
-    return 0
-  else
-    rc=$?
-    return "$rc"
-  fi
+  run_logged switch nh home switch --diff always --configuration "$target" path:./. "$@"
 }
 
 cmd_status() {
@@ -60,7 +36,7 @@ cmd_status() {
   printf '检出求值  : %s\n' "${DRIFT_EXPECTED##*/}"
   printf 'Git       : %s\n' "$git_line"
   # 模块选配一行速览（选配机制存在与否不影响 status 本体；探测失败静默省略）
-  mkey="$(module_current_key 2>/dev/null || true)"
+  mkey="$(standalone_target 2>/dev/null || true)"
   if [ -n "$mkey" ]; then
     mfile="$(local_file "$mkey")"
     if [ -f "$mfile" ]; then
@@ -74,7 +50,7 @@ cmd_status() {
 }
 
 cmd_doctor() {
-  local log fails=0 warns=0 u parts avail_k avail_g subs s code gens oldest failed_n
+  local log fails=0 warns=0 u parts avail_k avail_g subs s code gens oldest
   repo_check
   log="$(new_log doctor)"
   : >"$log"
@@ -93,7 +69,7 @@ cmd_doctor() {
     out "  ✗ $*"
     fails=$((fails + 1))
   }
-  out "roam doctor — $(date '+%F %T')（$(is_nixos && printf NixOS || printf standalone)，$(uname -srm)）"
+  out "roam doctor — $(date '+%F %T')（Home Manager，$(uname -srm)）"
 
   # 1. 用户守卫
   u="$(meta_username)"
@@ -120,30 +96,17 @@ cmd_doctor() {
     warn "无法读取 df /nix，跳过磁盘检查"
   fi
 
-  # 3. 世代健康（数量与最老年代，不做日期运算——macOS BSD date 无 -d）
-  if is_nixos; then
-    gens="$(system_generation_ids | grep -c . || true)"
-    if [ -n "$gens" ] && [ "$gens" -gt 0 ]; then
-      if [ "$gens" -gt 30 ]; then
-        warn "系统世代 ${gens} 个（>30，建议 roam gc）"
-      else
-        ok "系统世代 ${gens} 个"
-      fi
+  # 3. 世代健康
+  if load_hm_generations; then
+    gens="${#GEN_PATHS[@]}"
+    oldest="${GEN_DATES[$((gens - 1))]}"
+    if [ "$gens" -gt 30 ]; then
+      warn "home-manager 世代 ${gens} 个（>30，建议 roam gc），最老 ${oldest%% *}"
     else
-      warn "无法列出系统世代，跳过"
+      ok "home-manager 世代 ${gens} 个，最老 ${oldest%% *}"
     fi
   else
-    if load_hm_generations; then
-      gens="${#GEN_PATHS[@]}"
-      oldest="${GEN_DATES[$((gens - 1))]}"
-      if [ "$gens" -gt 30 ]; then
-        warn "home-manager 世代 ${gens} 个（>30，建议 roam gc），最老 ${oldest%% *}"
-      else
-        ok "home-manager 世代 ${gens} 个，最老 ${oldest%% *}"
-      fi
-    else
-      fail "无法解析 home-manager 世代"
-    fi
+    fail "无法解析 home-manager 世代"
   fi
 
   # 4. 镜像可达性（meta.json 单点定义的 substituters；任何 HTTP 码=服务器应答）
@@ -171,16 +134,6 @@ cmd_doctor() {
     esac
   else
     fail "漂移计算失败（求值或世代读取不成功）"
-  fi
-
-  # 6. NixOS 失败单元
-  if is_nixos && command -v systemctl >/dev/null 2>&1; then
-    failed_n="$(systemctl --failed --no-legend 2>/dev/null | grep -c . || true)"
-    if [ "${failed_n:-0}" -eq 0 ]; then
-      ok "systemd 失败单元：0"
-    else
-      fail "systemd 失败单元 ${failed_n} 个（systemctl --failed 查看）"
-    fi
   fi
 
   out "----------------------------------------"

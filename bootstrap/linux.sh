@@ -4,7 +4,7 @@
 # 在一台干净的普通 Linux / WSL 上，从零搭建 Nix + Home Manager 便携 CLI 环境。
 # 覆盖完整链路：安装 Nix → 配置镜像 → 配置 GitHub token → 开启 flakes → 备份冲突文件 → 安装 HM → 激活。
 #
-# 统一入口是 bootstrap/bootstrap.sh（自动检测环境后派发到本脚本）；本脚本仍可单独运行。
+# bootstrap/bootstrap.sh 保留为兼容入口。
 #
 # 用法（两种等价入口，flake target 默认按架构选择：x86_64 → x86_64-linux，aarch64 → aarch64-linux）：
 #     bash bootstrap/linux.sh [flake-target]     # 仓库内运行
@@ -76,7 +76,10 @@ su_root() {  # $@ = 同上
 }
 
 # --- 0. 平台守卫 ---
-[ "$(uname -s)" = "Linux" ] || { echo "错误：此脚本仅用于普通 Linux / WSL；NixOS 请用 bootstrap/nixos.sh，macOS 请用 bootstrap/darwin.sh（或统一入口 bootstrap/bootstrap.sh）。" >&2; exit 1; }
+if [ "$(uname -s)" != Linux ] || [ -e /etc/NIXOS ]; then
+  echo "错误：主线仅支持普通 Linux 和 WSL2，旧版配置见 archive/multi-platform。" >&2
+  exit 1
+fi
 
 # --- 0.1 WSL1 守卫 ---
 #     WSL1 无 systemd 且 syscall 覆盖不全，Nix 要求 WSL2；WSL2 内核名带 microsoft-standard 标记。
@@ -152,7 +155,7 @@ GITHUB_TOKEN_CONF="$HOME/.config/nix/github-access-tokens.conf"
 #       · 目标用户已存在：不改动既有账号，提示直接以它登录重跑（root 可 su -l），或改 meta.json；
 #       · 交互终端且有提权能力（root 本身，或非 root 可 sudo）：询问是否创建该系统用户并切换
 #         过去继续（useradd -m + 交互设密码 + best-effort 提权组，仓库复制到新用户家目录后
-#         以它重跑本脚本）——与 NixOS 侧「flake 直接 users.users.<username> 建号」对齐。
+#         以它重跑本脚本）。
 #         root 直跑不加 sudo 前缀、切换用 runuser（缺失退 su -l）；无 sudo 二进制的机器上
 #         预建 /nix 并 chown 给新用户，让重跑落入单用户安装（多用户安装需要提权）。
 #       · 否则：fail-loud 中止并给出改 meta.json 单点定义的指引。
@@ -414,7 +417,7 @@ fi
 # ---------------------------------------------------------------------------
 # 3/7 配置 GitHub token（可选）
 #     token 只写入仓库外的 0600 文件，nix.conf 仅 include 该文件。
-#     用户 nix.conf 若已是 HM 托管 symlink 则跳过追加（standalone-*.nix 的 nix.extraOptions 携带该 include）。
+#     用户 nix.conf 若已是 HM 托管 symlink 则跳过追加（home/default.nix 的 nix.extraOptions 携带该 include）。
 # ---------------------------------------------------------------------------
 log "3/7 配置 GitHub token（缓解 API 限流）"
 mkdir -p "$(dirname "$NIX_CONF")"
@@ -495,13 +498,13 @@ log "7/7 激活 flake target: ${FLAKE_TARGET}"
 home-manager switch -b backup --flake "path:./.#${FLAKE_TARGET}"
 
 # 激活后自检（fail-loud）：HM 接管 bash 登录链后，单用户安装在用户 dotfile 里写下的
-# PATH 钩子会随之失效 —— standalone-linux.nix 的 home.sessionPath 负责补上；此处用
+# PATH 钩子会随之失效 —— default.nix 的 home.sessionPath 负责补上；此处用
 # 干净环境起一个 bash 登录 shell 验证 nix 仍可用，防止同类回归静默通过。
 # （zsh/fish 走 rc 追加段、仅交互会话生效，非交互登录链测不了，不在本检查范围。）
 if ! env -i HOME="$HOME" USER="$(id -un)" LOGNAME="$(id -un)" TERM="${TERM:-xterm}" \
      /bin/bash -lc 'command -v nix >/dev/null 2>&1'; then
   echo "错误：激活后新 bash 登录 shell 的 PATH 中找不到 nix。" >&2
-  echo "      检查 home/standalone-linux.nix 的 home.sessionPath 是否包含 ~/.nix-profile/bin。" >&2
+  echo "      检查 home/default.nix 的 home.sessionPath 是否包含 ~/.nix-profile/bin。" >&2
   exit 1
 fi
 echo "    自检通过：干净 bash 登录 shell 中 nix 可用（PATH 钩子在 HM 接管 dotfile 后仍有效）"

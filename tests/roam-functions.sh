@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # roam.sh 纯函数单测 —— source 方式加载被测脚本（分发段经 BASH_SOURCE 执行守卫跳过）。
-# 覆盖最脆的解析点：home-manager generations 文本格式、profile 目录 glob、
+# 覆盖最脆的解析点：home-manager generations 文本格式、
 # meta.json 提取、choose_inputs 交互解析、read_flake_lock/flake.lock 结构解析、
 # standalone_target 架构分发、cmd_check 多目标分发与失败汇总、模块注册表解析与
-# 选配文件守卫（load_registry / module_front_for_key / cmd_module enable/disable）。
-# 打桩手段：PATH 注入假 home-manager（cat fixture）、ROAM_SYSTEM_PROFILES_DIR
-# 指向临时目录、source 前定义 uname 函数（kernel 在 source 期捕获）、stdin 管道。
+# 选配文件守卫（load_registry / cmd_module enable/disable）。
+# 打桩手段：PATH 注入假 home-manager（cat fixture）、source 前定义 uname 函数（kernel 在 source 期捕获）、stdin 管道。
 # 运行：检出内 bash tests/roam-functions.sh；或经 flake checks
 # （ROAM_TEST_REPO 指向仓库 store 副本，行为等价仅 PATH 不同）。
 # 下列豁免均系打桩技术的固有误报：SC2030/SC2031——子 shell 内改
@@ -83,46 +82,14 @@ expect_rc 'standalone_target：Linux/aarch64 rc=0' 0 "$rc"
 expect_eq 'standalone_target：Linux/aarch64' "$out" aarch64-linux
 out="$(stub_target Linux arm64)"; rc=$?
 expect_eq 'standalone_target：Linux/arm64 别名' "$out" aarch64-linux
-out="$(stub_target Darwin arm64)"; rc=$?
-expect_rc 'standalone_target：Darwin/arm64 rc=0' 0 "$rc"
-expect_eq 'standalone_target：Darwin/arm64' "$out" aarch64-darwin
+out="$(stub_target Darwin arm64 2>/dev/null)"; rc=$?
+expect_rc 'standalone_target：拒绝 Darwin/arm64' 1 "$rc"
 out="$(stub_target Darwin x86_64 2>/dev/null)"; rc=$?
 expect_rc 'standalone_target：Intel Mac 须拒绝' 1 "$rc"
 out="$(stub_target Linux riscv64 2>/dev/null)"; rc=$?
 expect_rc 'standalone_target：未支持架构须拒绝' 1 "$rc"
 out="$(stub_target SunOS x86_64 2>/dev/null)"; rc=$?
 expect_rc 'standalone_target：未支持系统须拒绝' 1 "$rc"
-
-# --- nixos_output（hostname 约定：目录名 = hostname = 输出属性名）---
-out="$(
-  uname() {
-    [ "$1" = -n ] && printf 'wsl.example.com\n' || printf 'stub\n'
-  }
-  nixos_output
-)"
-expect_eq 'nixos_output：FQDN 取短名' "$out" 'nixosConfigurations.wsl'
-
-# --- nixos_preflight（nix 命令 PATH 打桩 + uname -n 函数打桩；短名=wsl）---
-NIXSTUB="$(mktemp -d)"
-# shellcheck disable=SC2016  # 单引号内 ${NIX_STUB_*} 系刻意字面量：stub 本体运行期展开
-printf '#!%s\n[ -n "${NIX_STUB_FAIL:-}" ] && exit 1\nprintf "%%s\\n" "${NIX_STUB_HOSTNAME:-wsl}"\n' "$BASH" > "$NIXSTUB/nix"
-chmod +x "$NIXSTUB/nix"
-pfp() { # $1=假 nix 返回的 hostName；$2=fail 时让 nix 桩失败（模拟无对应输出）
-  (
-    PATH="$NIXSTUB:$PATH"
-    export NIX_STUB_HOSTNAME="$1" NIX_STUB_FAIL="${2:-}"
-    uname() {
-      [ "$1" = -n ] && printf 'wsl.example.com\n' || printf 'stub\n'
-    }
-    nixos_preflight
-  )
-}
-out="$(pfp wsl)"; rc=$?
-expect_rc 'nixos_preflight：输出存在且 hostName 一致 rc=0' 0 "$rc"
-out="$(pfp whatever fail 2>/dev/null)"; rc=$?
-expect_rc 'nixos_preflight：无对应输出须拒绝' 1 "$rc"
-out="$(pfp otherbox 2>/dev/null)"; rc=$?
-expect_rc 'nixos_preflight：hostName 与输出名不一致须拒绝' 1 "$rc"
 
 # --- load_hm_generations（home-manager generations 文本解析；PATH 注入假命令）---
 # stub 的 shebang 取 $BASH（当前 bash 的绝对路径）：构建沙箱没有 /usr/bin/env，
@@ -152,16 +119,27 @@ out="$(
 )"
 expect_eq 'load_hm_generations：无世代/无 current 标记 → rc1' "$out" 'rc1'
 
-# --- system_generation_ids（profile 目录 glob；ROAM_SYSTEM_PROFILES_DIR 打桩）---
-PROF="$(mktemp -d)"
-for n in 1 4 9 15; do : > "$PROF/system-$n-link"; done
-: > "$PROF/system-xy-link"
-: > "$PROF/system-2x-link"
-: > "$PROF/system-99"
-out="$(ROAM_SYSTEM_PROFILES_DIR="$PROF" system_generation_ids | tr '\n' ' ')"
-expect_eq 'system_generation_ids：升序 + 噪声过滤' "${out% }" '1 4 9 15'
-out="$(ROAM_SYSTEM_PROFILES_DIR="$PROF/empty" system_generation_ids)"
-expect_eq 'system_generation_ids：空目录 → 空输出' "$out" ''
+# Check drift against a fixture outside the checkout, without activating anything.
+drift_stub() (
+  PATH="$STUBBIN:$PATH"
+  export HM_STUB_FILE="$FIX/hm-generations.txt"
+  standalone_target() { printf '%s' x86_64-linux; }
+  nix() {
+    [ "$*" = 'eval --raw path:./.#homeConfigurations.x86_64-linux.activationPackage.outPath' ] || return 1
+    printf '%s' "$expected_path"
+  }
+  compute_drift || exit 1
+  printf '%s' "$DRIFT_VERDICT"
+)
+expected_path=/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-home-manager-generation
+expect_sub 'status：当前世代路径一致' "$(drift_stub)" '一致'
+expected_path=/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-home-manager-generation
+expect_sub 'status：匹配历史世代' "$(drift_stub)" '历史世代 id 22'
+expected_path=/nix/store/other-home-manager-generation
+expect_sub 'status：新路径尚未激活' "$(drift_stub)" '漂移'
+out="$(PATH="$STUBBIN:$PATH" HM_STUB_FILE="$FIX/hm-generations.txt" cmd_rollback --list)"
+expect_sub 'rollback：列出当前 HM 世代' "$out" '（当前）'
+expect_sub 'rollback：列出较早世代' "$out" 'id 19'
 
 # --- choose_inputs（fixture flake.lock + stdin 打桩；菜单走 stderr 丢弃）---
 choose() { # $1=模拟输入行；stdout=选定输入名（空=全部），rc 透传
@@ -222,14 +200,14 @@ out="$(
 expect_sub 'read_flake_lock：真实 lock 解析 rc0' "$out" 'rc0'
 expect_eq 'read_flake_lock：真实 root 输入全集（lock 文件序）' \
   "$(printf '%s\n' "$out" | sed -n 's/^roots=//p')" \
-  'hermes-agent home-manager nixos-wsl nixpkgs nixpkgs-stable nixvim'
+  'home-manager nixpkgs nixpkgs-stable nixvim'
 # 节点数与 40 位 rev 完整性单独断言（sed 提取后算术比较）
 nodes_n="$(printf '%s\n' "$out" | sed -n 's/^nodes=//p')"
-if [ "${nodes_n:-0}" -gt 6 ]; then ok 'read_flake_lock：真实 lock 含传递节点'; else bad "read_flake_lock：传递节点缺失（nodes=${nodes_n}）"; fi
+if [ "${nodes_n:-0}" -gt 4 ]; then ok 'read_flake_lock：真实 lock 含传递节点'; else bad "read_flake_lock：传递节点缺失（nodes=${nodes_n}）"; fi
 expect_eq 'read_flake_lock：rev 均为 40 位 hex' "$(printf '%s\n' "$out" | sed -n 's/^rev40=//p')" "$nodes_n/$nodes_n"
 hm_node="$(printf '%s\n' "$out" | sed -n 's/^hm_node=//p')"
 case "$hm_node" in
-  home-manager*) ok "read_flake_lock：home-manager 指向后缀节点（$hm_node）" ;;
+  home-manager*) ok "read_flake_lock：home-manager 节点（$hm_node）" ;;
   *) bad "read_flake_lock：home-manager 映射异常：[$hm_node]" ;;
 esac
 expect_eq 'read_flake_lock：nixvim 自带 nixpkgs_2 在节点表' "$(printf '%s\n' "$out" | sed -n 's/^has_nixpkgs_2=//p')" yes
@@ -263,7 +241,7 @@ expect_rc 'cmd_flake：-a 短旗标 rc=0' 0 "$rc"
 expect_sub 'cmd_flake：-a 等价 --all' "$out" '传递输入（上游 flake 自带锁定'
 out="$(cd "$REPO" && cmd_flake)"; rc=$?
 expect_rc 'cmd_flake：仓库真实 lock rc=0' 0 "$rc"
-for k in hermes-agent home-manager nixos-wsl nixpkgs nixpkgs-stable nixvim; do
+for k in home-manager nixpkgs nixpkgs-stable nixvim; do
   expect_contains "cmd_flake：真实表含 $k" "$out" "$k"
 done
 out="$(cd "$REPO" && cmd_flake --all)"; rc=$?
@@ -282,22 +260,10 @@ printf '#!%s\nprintf "%%s\\n" "$*" >> "$GC_LOG"\n' "$BASH" > "$STUBGC/nix-collec
 # shellcheck disable=SC2016  # 同上
 printf '#!%s\nprintf "sudo %%s\\n" "$*" >> "$GC_LOG"\n' "$BASH" > "$STUBGC/sudo"
 chmod +x "$STUBGC/nix-collect-garbage" "$STUBGC/sudo"
-# is_nixos 桩：宿主探测必须固定，否则用例语义随真机漂移（在真 NixOS 上跑
-# standalone 断言会假失败——无旗标也自动 --system 调 sudo）
 gcr() { # standalone 语义跑 cmd_gc，调用记录落 GCLOG_FILE
   (
     PATH="$STUBGC:$PATH"
     export GC_LOG="$GCLOG_FILE"
-    is_nixos() { return 1; }
-    : >"$GC_LOG"
-    cmd_gc "$@"
-  )
-}
-gcr_nixos() { # NixOS 语义（自动 --system）：无旗标也须先用户后 sudo 系统侧
-  (
-    PATH="$STUBGC:$PATH"
-    export GC_LOG="$GCLOG_FILE"
-    is_nixos() { return 0; }
     : >"$GC_LOG"
     cmd_gc "$@"
   )
@@ -320,13 +286,9 @@ out="$(gcr --system)"; rc=$?
 expect_rc 'gc：--system rc=0' 0 "$rc"
 expect_contains 'gc：--system 用户侧先清' "$(head -n 1 "$GCLOG_FILE")" '--delete-older-than 14d'
 expect_contains 'gc：--system sudo 侧后清' "$(tail -n 1 "$GCLOG_FILE")" 'sudo -H --'
-out="$(gcr_nixos)"; rc=$?
-expect_rc 'gc：NixOS 无旗标 rc=0' 0 "$rc"
-expect_contains 'gc：NixOS 自动 --system：用户侧先清' "$(head -n 1 "$GCLOG_FILE")" '--delete-older-than 14d'
-expect_contains 'gc：NixOS 自动 --system：sudo 侧后清' "$(tail -n 1 "$GCLOG_FILE")" 'sudo -H --'
-out="$(gcr_nixos --dry-run)"; rc=$?
-expect_rc 'gc：NixOS dry-run rc=0' 0 "$rc"
-expect_eq 'gc：NixOS dry-run 不执行（含 sudo 侧）' "$(cat "$GCLOG_FILE")" ''
+out="$(gcr --system --dry-run)"; rc=$?
+expect_rc 'gc：系统清理预览 rc=0' 0 "$rc"
+expect_eq 'gc：系统清理预览不执行' "$(cat "$GCLOG_FILE")" ''
 out="$(gcr --help)"; rc=$?
 expect_rc 'gc：--help rc=0' 0 "$rc"
 expect_contains 'gc：--help 出用法' "$out" '用法：roam gc'
@@ -338,7 +300,7 @@ for badargs in '--older-than 0d' '--older-than x' '--all --older-than 30d' '--ol
 done
 
 # --- cmd_check（多目标；nix 函数桩记录调用、失败按 FAIL_ATTR 注入；
-# cd 仓库根满足 repo_check。宿主探测钉死：is_nixos/uname 桩——缺省目标的
+# cd 仓库根满足 repo_check。宿主探测钉死：uname 桩——缺省目标的
 # host_attr 走真实探测会随宿主漂移）---
 CHECK_LOG="$(mktemp)"
 FAIL_ATTR=''
@@ -357,7 +319,6 @@ ckr() {
       fi
       return 0
     }
-    is_nixos() { return 1; }
     uname() {
       case "$1" in
         -m) printf '%s\n' x86_64 ;;
@@ -367,19 +328,19 @@ ckr() {
     cmd_check "$@"
   )
 }
-out="$(ckr wsl nixos)"; rc=$?
+out="$(ckr x86_64-linux aarch64-linux)"; rc=$?
 expect_rc 'check：多目标 rc=0' 0 "$rc"
 # 并行求值：nix 桩在后台子壳里竞争写日志，完成次序不定——排序比对
 expect_eq 'check：多目标都求值（并行次序不定，排序比对）' "$(sort "$CHECK_LOG")" \
-  'eval --raw path:./.#nixosConfigurations.nixos.config.system.build.toplevel.drvPath
-eval --raw path:./.#nixosConfigurations.wsl.config.system.build.toplevel.drvPath'
+  'eval --raw path:./.#homeConfigurations.aarch64-linux.activationPackage.drvPath
+eval --raw path:./.#homeConfigurations.x86_64-linux.activationPackage.drvPath'
 # 汇报在全部完成后按输入次序打印（稳定可测），头行次序即输入次序
 expect_eq 'check：汇报次序=输入次序' "$(printf '%s\n' "$out" | grep '^roam check: 求值')" \
-  'roam check: 求值 path:./.#nixosConfigurations.wsl.config.system.build.toplevel
-roam check: 求值 path:./.#nixosConfigurations.nixos.config.system.build.toplevel'
+  'roam check: 求值 path:./.#homeConfigurations.x86_64-linux.activationPackage
+roam check: 求值 path:./.#homeConfigurations.aarch64-linux.activationPackage'
 expect_sub 'check：多目标通过汇总行' "$out" '2 个目标全部通过'
 expect_sub 'check：多目标并行预告行' "$out" '并行求值 2 个目标'
-out="$(ckr wsl wsl)"; rc=$?
+out="$(ckr x86_64-linux x86_64-linux)"; rc=$?
 expect_rc 'check：重复目标去重 rc=0' 0 "$rc"
 expect_eq 'check：重复目标只跑一次' "$(grep -c . "$CHECK_LOG" || true)" 1
 expect_eq 'check：单目标不打汇总行' "$(printf '%s' "$out" | grep -c '个目标' || true)" 0
@@ -397,27 +358,23 @@ errout="$(ckr bogus 2>&1)"
 expect_sub 'check：未知目标报错点名' "$errout" '未知目标：bogus'
 out="$(ckr --bogus 2>/dev/null)"; rc=$?
 expect_rc 'check：未知选项须拒绝' 1 "$rc"
-FAIL_ATTR='nixosConfigurations.wsl'
-out="$(ckr wsl nixos 2>/dev/null)"; rc=$?
+FAIL_ATTR='homeConfigurations.x86_64-linux'
+out="$(ckr x86_64-linux aarch64-linux 2>/dev/null)"; rc=$?
 expect_rc 'check：任一目标失败 rc=1' 1 "$rc"
 expect_eq 'check：失败不中断，两目标都跑' "$(grep -c . "$CHECK_LOG" || true)" 2
-errout="$(ckr wsl nixos 2>&1)"
+errout="$(ckr x86_64-linux aarch64-linux 2>&1)"
 expect_sub 'check：失败汇总行' "$errout" '存在失败目标'
 FAIL_ATTR=''
 
-# --- 模块选配（load_registry / module_front_for_key / local 读写 / cmd_module 守卫）---
+# --- 模块选配（load_registry / local 读写 / cmd_module 守卫）---
 # registry 解析用夹具（真实注册表另由 tests/module-registry.sh 做一致性门禁）；
 # local 读写与 cmd_module 用临时目录经 ROAM_LOCAL_DIR / ROAM_REGISTRY_PATH 重定向，
 # nix 以函数桩供给 effective_selection 的种子求值（cmd_check 同款手法）。
 MODDIR="$(mktemp -d)"
-mkdir -p "$MODDIR/hosts/myhost"
 
 load_registry "$FIX/registry-good.json"
 expect_eq 'registry：名字齐全' "${REG_NAMES[*]}" 'alpha beta gamma'
-expect_eq 'registry：nixos 旗标' "${REG_NIXOS[*]}" 'true true false'
-expect_eq 'registry：home 旗标' "${REG_HOME[*]}" 'true false true'
-expect_eq 'registry：darwin 旗标' "${REG_DARWIN[*]}" 'false false true'
-expect_eq 'registry：desc 提取' "$REG_DESC" '双前端模块（测试夹具）'
+expect_eq 'registry：desc 提取' "$REG_DESC" '测试模块 alpha'
 module_lookup beta
 expect_eq 'registry：module_lookup 命中下标' "$REG_IDX" 1
 module_lookup nonexistent; rc=$?
@@ -426,15 +383,6 @@ out="$(load_registry "$FIX/registry-empty.json" 2>/dev/null)"; rc=$?
 expect_rc 'registry：0 模块须中止（fail-loud）' 1 "$rc"
 out="$(load_registry "$FIX/registry-missing.json" 2>/dev/null)"; rc=$?
 expect_rc 'registry：文件缺失须中止' 1 "$rc"
-
-# 前端映射：standalone 三键按名；NixOS 键要求 hosts/<K>/ 在（相对 cwd）
-expect_eq 'front：x86_64-linux → home-linux' "$(module_front_for_key x86_64-linux)" home-linux
-expect_eq 'front：aarch64-darwin → home-darwin' "$(module_front_for_key aarch64-darwin)" home-darwin
-out="$(cd "$MODDIR" && module_front_for_key myhost)"; rc=$?
-expect_rc 'front：hosts/ 在则 NixOS 键 rc=0' 0 "$rc"
-expect_eq 'front：NixOS 键 → nixos' "$out" nixos
-out="$(cd "$MODDIR" && module_front_for_key bogus 2>/dev/null)"; rc=$?
-expect_rc 'front：未知 NixOS 键须拒绝' 1 "$rc"
 
 # local 选配读写往返（自持格式：host 字段 + 每模块一行）
 (
@@ -477,7 +425,6 @@ modr() { # 参数 = cmd_module 的参数；种子内容经 MOD_SEED_FILE 传给 
     ROAM_REGISTRY_PATH="$FIX/registry-good.json"
     ROAM_LOCAL_DIR="$MODDIR"
     export ROAM_REGISTRY_PATH ROAM_LOCAL_DIR
-    is_nixos() { return 1; }
     standalone_target() { printf '%s' x86_64-linux; }
     nix() {
       printf '%s\n' "$*" >>"$MODLOG"
@@ -496,14 +443,12 @@ out="$(modr enable bogus 2>/dev/null)"; rc=$?
 expect_rc 'module：未知名须拒绝' 1 "$rc"
 errout="$(modr enable bogus 2>&1)"
 expect_sub 'module：未知名报错点名注册表' "$errout" '不在注册表'
-out="$(modr enable beta --host x86_64-linux 2>/dev/null)"; rc=$?
-expect_rc 'module：home-linux 无实现须拒绝（beta）' 1 "$rc"
-errout="$(modr enable beta --host x86_64-linux 2>&1)"
-expect_sub 'module：前端不适用报错点名' "$errout" '无 home-linux 实现'
-out="$(modr enable alpha --host aarch64-darwin 2>/dev/null)"; rc=$?
-expect_rc 'module：darwin 白名单外须拒绝（alpha）' 1 "$rc"
-errout="$(modr enable alpha --host aarch64-darwin 2>&1)"
-expect_sub 'module：darwin 白名单报错点名' "$errout" '不在 darwin 白名单'
+for target in nixos wsl aarch64-darwin myhost ../other; do
+  out="$(modr enable alpha --host "$target" 2>/dev/null)"; rc=$?
+  expect_rc "module：拒绝无效主机键 $target" 1 "$rc"
+  out="$(ckr "$target" 2>/dev/null)"; rc=$?
+  expect_rc "check：拒绝无效目标 $target" 1 "$rc"
+done
 out="$(modr enable alpha --host x86_64-linux)"; rc=$?
 expect_rc 'module：合法启用 rc=0' 0 "$rc"
 expect_eq 'module：启用后选配内容' "$(ROAM_LOCAL_DIR="$MODDIR" local_selection_read x86_64-linux)" 'alpha'
@@ -550,20 +495,27 @@ expect_rc 'module：--host 后的未知模块须拒绝，不能被跳过' 1 "$rc
 expect_eq 'module：参数校验失败时选配原样保留' \
   "$(cat "$MODDIR/local.x86_64-linux.json")" "$before"
 
-# NixOS-WSL 失败路径只打桩 nh，恢复提示必须沿用本机选配视图。
-errout="$(
+# 对两个 Linux 输出均检查登录用户、选配视图、参数与退出码。
+switch_stub() (
+  cd "$FIX/meta-good" || exit 9
   repo_check() { :; }
-  nixos_preflight() { :; }
-  is_nixos() { return 0; }
-  is_wsl() { return 0; }
-  uname() { printf 'wsl\n'; }
-  nh() { return 4; }
+  standalone_target() { printf '%s' "$switch_target"; }
+  id() { printf '%s' "$login_user"; }
+  nh() { printf 'nh %s' "$*"; return 4; }
   run_logged() { shift; "$@"; }
-  cmd_switch 2>&1
-)"; rc=$?
-expect_rc 'switch：WSL nh 失败退出码透传' 4 "$rc"
-expect_sub 'switch：WSL 恢复命令保留本机选配' "$errout" \
-  'sudo nixos-rebuild switch --flake path:./.#wsl'
+  cmd_switch --dry
+)
+for switch_target in x86_64-linux aarch64-linux; do
+  login_user=tester
+  out="$(switch_stub)"; rc=$?
+  expect_rc "switch：$switch_target nh 失败退出码透传" 4 "$rc"
+  expect_eq "switch：$switch_target 保留本机选配与额外参数" "$out" \
+    "nh home switch --diff always --configuration $switch_target path:./. --dry"
+  login_user=other
+  out="$(switch_stub 2>/dev/null)"; rc=$?
+  expect_rc "switch：$switch_target 拒绝用户不符" 1 "$rc"
+  expect_eq 'switch：守卫失败不调用 nh' "$out" ''
+done
 
 # init：已有文件拒绝；无文件以种子生成（nix 桩回种子一行）
 printf 'beta\n' >"$MOD_SEED_FILE"
@@ -592,9 +544,9 @@ expect_eq 'registry：紧凑 JSON 模块不丢失' "$out" 'alpha beta gamma'
 jq '.modules += [.modules[0]]' "$FIX/registry-good.json" >"$JSONDIR/registry.json"
 out="$(load_registry "$JSONDIR/registry.json" 2>/dev/null)"; rc=$?
 expect_rc 'registry：重复名字须拒绝' 1 "$rc"
-jq '.modules[0].home = "true"' "$FIX/registry-good.json" >"$JSONDIR/registry.json"
+jq '.modules[0].desc = true' "$FIX/registry-good.json" >"$JSONDIR/registry.json"
 out="$(load_registry "$JSONDIR/registry.json" 2>/dev/null)"; rc=$?
-expect_rc 'registry：字符串旗标须拒绝' 1 "$rc"
+expect_rc 'registry：非字符串描述须拒绝' 1 "$rc"
 jq -cS '.nodes.workspace = .nodes.root | del(.nodes.root) | .root = "workspace"' "$FIX/flake.lock" >"$JSONDIR/flake.lock"
 out="$(cd "$JSONDIR" && read_flake_lock && printf '%s' "${ROOT_KEYS[*]}")"; rc=$?
 expect_rc 'lock：紧凑排版及非默认 root 可读' 0 "$rc"
@@ -626,8 +578,8 @@ for label in '"Test Linux"' "'Test Linux'" 'Test Linux'; do
 done
 : >"$JSONDIR/os-release"
 expect_eq 'os-release：字段缺失时允许回落内核名称' "$(os_pretty_name "$JSONDIR/os-release")" ''
-expect_eq 'os-release：文件缺失时允许回落（Darwin）' "$(os_pretty_name "$JSONDIR/missing")" ''
-# --- mnt: system automount / standalone SSHFS, without host-dependent probes ---
+expect_eq 'os-release：文件缺失时允许回落' "$(os_pretty_name "$JSONDIR/missing")" ''
+# --- mnt: direct SSHFS, without host-dependent probes ---
 # shellcheck disable=SC2016
 printf '#!%s\nprintf "findmnt:%%s\\n" "$*" >>"$MNT_LOG"\n[ "${MNT_MOUNTED:-1}" = 1 ] || [ -f "$MNT_READY" ]\n' "$BASH" >"$STUBBIN/findmnt"
 # shellcheck disable=SC2016
@@ -635,13 +587,7 @@ printf '#!%s\nprintf "sshfs:%%s\\n" "$*" >>"$MNT_LOG"\n[ "${MNT_SSHFS_RC:-0}" = 
 printf '#!%s\nexit 0\n' "$BASH" >"$STUBBIN/flock"
 # shellcheck disable=SC2016
 printf '#!%s\nprintf "fusermount:%%s\\n" "$*" >>"$MNT_LOG"\nexit "${MNT_FUSERMOUNT_RC:-0}"\n' "$BASH" >"$STUBBIN/fusermount3"
-# shellcheck disable=SC2016
-printf '#!%s\nprintf "systemctl:%%s\\n" "$*" >>"$MNT_LOG"\ncase "$*" in\n *show*) printf "%%s\\n" "${MNT_LOAD_STATE:-loaded}" ;;\n *is-failed*) exit "${MNT_FAILED_RC:-1}" ;;\n *is-active*) exit "${MNT_AUTOMOUNT_RC:-1}" ;;\n *start*|*stop*) exit "${MNT_SYSTEMCTL_RC:-0}" ;;\nesac\n' "$BASH" >"$STUBBIN/systemctl"
-# shellcheck disable=SC2016
-printf '#!%s\nprintf "sudo:%%s\\n" "$*" >>"$MNT_LOG"\nexec "$@"\n' "$BASH" >"$STUBBIN/sudo"
-printf '%s\n' "#!$BASH" "printf '%s\\n' 'home-test\\x2duser-mnt-juno'" >"$STUBBIN/systemd-escape"
-chmod +x "$STUBBIN/findmnt" "$STUBBIN/sshfs" "$STUBBIN/flock" "$STUBBIN/fusermount3" \
-  "$STUBBIN/systemctl" "$STUBBIN/sudo" "$STUBBIN/systemd-escape"
+chmod +x "$STUBBIN/findmnt" "$STUBBIN/sshfs" "$STUBBIN/flock" "$STUBBIN/fusermount3"
 mntr() {
   (
     cd "$STUBBIN" || exit 9
@@ -653,7 +599,6 @@ mntr() {
     # shellcheck source=/dev/null
     . "$REPO/packages/roam.sh"
     kernel=Linux
-    is_nixos() { [ "${MNT_NIXOS:-0}" = 1 ]; }
     cmd_mnt "$@"
   )
 }
@@ -664,33 +609,18 @@ out="$(export MNT_MOUNTED=1; mntr start)"; rc=$?
 expect_rc 'mnt: start dispatch' 0 "$rc"
 if [[ "$(cat "$STUBBIN/mnt.log")" != *sshfs:* ]]; then ok 'mnt: start avoids duplicate mount'; else bad 'mnt: duplicate SSHFS'; fi
 out="$(export MNT_MOUNTED=0; mntr start)"; rc=$?
-expect_rc 'mnt: WSL fallback start' 0 "$rc"
+expect_rc 'mnt: WSL direct start' 0 "$rc"
 expect_sub 'mnt: direct sshfs invocation' "$(cat "$STUBBIN/mnt.log")" 'sshfs:'
 expect_sub 'mnt: direct SSHFS never prompts for credentials' "$(cat "$STUBBIN/mnt.log")" 'BatchMode=yes,StrictHostKeyChecking=yes'
 expect_sub 'mnt: mount check excludes autofs without resolving the path' "$(cat "$STUBBIN/mnt.log")" '--nocanonicalize --mountpoint'
+expect_sub 'mnt: require an SSHFS filesystem' "$(cat "$STUBBIN/mnt.log")" '--types fuse.sshfs'
 rm -f "$STUBBIN/mnt-ready"
 out="$(export MNT_MOUNTED=0 MNT_SSHFS_RC=7; mntr start 2>&1)"; rc=$?
 expect_rc 'mnt: SSHFS authentication failure is not reported as success' 7 "$rc"
 expect_sub 'mnt: failed SSHFS points to backend log' "$out" 'mnt.log'
-out="$(export MNT_NIXOS=1 MNT_MOUNTED=0 MNT_AUTOMOUNT_RC=0; mntr start)"; rc=$?
-expect_rc 'mnt: NixOS registers system automount' 0 "$rc"
-expect_sub 'mnt: system start uses escaped mount path' "$(cat "$STUBBIN/mnt.log")" 'sudo:systemctl --system start home-test\x2duser-mnt-juno.automount'
-expect_sub 'mnt: autofs-only status is ready, not mounted' "$out" "automount ready: $STUBBIN/mnt (not mounted)"
-out="$(export MNT_NIXOS=1 MNT_MOUNTED=0 MNT_AUTOMOUNT_RC=0 MNT_FAILED_RC=0; mntr status 2>&1)"; rc=$?
-expect_rc 'mnt: failed SSHFS cannot be hidden by active automount' 1 "$rc"
-expect_sub 'mnt: failed mount points to system journal' "$out" 'journalctl -b -u'
-out="$(export MNT_NIXOS=1 MNT_MOUNTED=0 MNT_AUTOMOUNT_RC=1; mntr status)"; rc=$?
-expect_rc 'mnt: inactive system automount is not ready' 1 "$rc"
-out="$(export MNT_NIXOS=1 MNT_LOAD_STATE=not-found; mntr start 2>&1)"; rc=$?
-expect_rc 'mnt: missing NixOS module fails explicitly' 1 "$rc"
-expect_sub 'mnt: missing system unit explains activation' "$out" 'roam switch'
-: >"$STUBBIN/mnt.log"
-out="$(export MNT_NIXOS=1 MNT_SYSTEMCTL_RC=5; mntr start 2>/dev/null)"; rc=$?
-expect_rc 'mnt: system manager failure is preserved' 5 "$rc"
-if [[ "$(cat "$STUBBIN/mnt.log")" != *sshfs:* ]]; then ok 'mnt: NixOS failure never bypasses system manager'; else bad 'mnt: NixOS fell back to SSHFS'; fi
-out="$(export MNT_NIXOS=1; mntr stop)"; rc=$?
-expect_rc 'mnt: system stop succeeds' 0 "$rc"
-expect_sub 'mnt: system stop handles trigger and mount' "$(cat "$STUBBIN/mnt.log")" 'stop home-test\x2duser-mnt-juno.automount home-test\x2duser-mnt-juno.mount'
+out="$(export MNT_MOUNTED=0; mntr status)"; rc=$?
+expect_rc 'mnt: missing SSHFS returns failure' 1 "$rc"
+expect_eq 'mnt: status reports missing mount' "$out" "not mounted: $STUBBIN/mnt"
 out="$(export MNT_MOUNTED=1; mntr stop)"; rc=$?
 expect_rc 'mnt: stop dispatch' 0 "$rc"
 expect_sub 'mnt: direct fusermount invocation' "$(cat "$STUBBIN/mnt.log")" 'fusermount:'
@@ -712,6 +642,6 @@ rm -rf "$JSONDIR"
 
 rm -f "$MOD_SEED_FILE" "$MODLOG"
 
-rm -rf "$STUBBIN" "$PROF" "$NIXSTUB" "$STUBGC" "$GCLOG_FILE" "$CHECK_LOG" "$MODDIR"
+rm -rf "$STUBBIN" "$STUBGC" "$GCLOG_FILE" "$CHECK_LOG" "$MODDIR"
 printf 'roam-functions: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

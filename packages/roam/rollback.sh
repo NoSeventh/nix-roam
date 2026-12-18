@@ -2,7 +2,7 @@
 # Sourced by packages/roam.sh; globals are shared across command files.
 # shellcheck disable=SC2034
 cmd_rollback() {
-  local want='' list=false yes=false i target_idx total seg_cur seg_tgt log rc answer n d cur_link
+  local want='' list=false yes=false i target_idx total seg_cur seg_tgt log rc answer
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --list) list=true ;;
@@ -13,31 +13,6 @@ cmd_rollback() {
     esac
     shift
   done
-  if is_nixos; then
-    if [ "$list" = true ]; then
-      # 非 root 也能列（nix-env 需 profile 锁，见 system_generation_ids 注释）；
-      # 日期取链接自身 mtime（GNU stat 不跟随符号链接，与 nix-env 同源），
-      # 当前世代以 system 链接目标为准。
-      cur_link="$(readlink /nix/var/nix/profiles/system 2>/dev/null)"
-      system_generation_ids | while read -r n; do
-        d="$(stat -c '%y' "/nix/var/nix/profiles/system-${n}-link" 2>/dev/null)"
-        d="${d%%.*}"
-        if [ "system-${n}-link" = "${cur_link##*/}" ]; then
-          printf 'id %-4s %s  （当前）\n' "$n" "$d"
-        else
-          printf 'id %-4s %s\n' "$n" "$d"
-        fi
-      done
-      return 0
-    fi
-    printf 'roam: NixOS 回滚走 nixos-rebuild（nh 无回滚入口；sudo 自行提权）\n'
-    if [ -n "$want" ]; then
-      run_logged rollback sudo nixos-rebuild switch --switch-generation "$want"
-      return $?
-    fi
-    run_logged rollback sudo nixos-rebuild switch --rollback
-    return $?
-  fi
   load_hm_generations || die '未找到 home-manager 世代（本机尚未激活过？）'
   total="${#GEN_PATHS[@]}"
   if [ "$list" = true ]; then

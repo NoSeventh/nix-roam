@@ -23,7 +23,7 @@ in
 pkgs-stable.runCommand "android-sdk-env" { } ''
   set -e
   mkdir -p $out/bin $out/share
-  # ANDROID_HOME 目标（各前端接线见 packages.nix 头注释）
+  # ANDROID_HOME 目标（见 home.nix）
   ln -s ${sdkRoot} $out/share/android-sdk
   # cmdline-tools 版本随频道漂移，按 glob 定位单实例（多于一个则显式失败）
   sdkmanager=( "${sdkRoot}"/cmdline-tools/*/bin/sdkmanager )

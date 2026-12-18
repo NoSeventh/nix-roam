@@ -51,17 +51,17 @@ expect_eq '前缀 fl → flake' "$got" 'flake'
 got="$(compline roam - | joined)"
 expect_eq '前缀 - → 帮助旗标' "$got" '-h --help'
 
-# --- check：旗标 + 五目标 + 旗标后补目标 ---
+# --- check：旗标 + 两个目标 + 旗标后补目标 ---
 got="$(compline roam check '' | joined)"
-expect_eq 'check：旗标 + 五目标' "$got" '--build nixos wsl x86_64-linux aarch64-linux aarch64-darwin'
+expect_eq 'check：旗标 + 两个目标' "$got" '--build x86_64-linux aarch64-linux'
 got="$(compline roam check --b | joined)"
 expect_eq 'check：--b → --build' "$got" '--build'
 got="$(compline roam check ws | joined)"
-expect_eq 'check：ws → wsl' "$got" 'wsl'
+expect_eq 'check：不补旧系统目标' "$got" ''
 got="$(compline roam check a | joined)"
-expect_eq 'check：a → 双 aarch64 目标' "$got" 'aarch64-linux aarch64-darwin'
+expect_eq 'check：a → ARM Linux' "$got" 'aarch64-linux'
 got="$(compline roam check --build '' | joined)"
-expect_eq 'check：旗标后仍补目标' "$got" '--build nixos wsl x86_64-linux aarch64-linux aarch64-darwin'
+expect_eq 'check：旗标后仍补目标' "$got" '--build x86_64-linux aarch64-linux'
 
 # --- update：旗标 + 实时输入名（flake.lock 真实数据，成员断言）---
 got="$(compline roam update '' | joined)"
@@ -93,12 +93,15 @@ got="$(compline roam module list '' | joined)"
 expect_eq 'module：list 后只补 --host' "$got" '--host'
 got="$(compline roam module enable '' | joined)"
 expect_contains 'module：enable 补 --host' "$got" '--host'
-expect_contains 'module：enable 补真实模块名 flatpak' "$got" 'flatpak'
+expect_contains 'module：enable 补真实模块名 terminals' "$got" 'terminals'
 expect_contains 'module：enable 补真实模块名 media' "$got" 'media'
 got="$(compline roam module enable zz | joined)"
 expect_eq 'module：enable 前缀 zz 无匹配为空' "$got" ''
-got="$(compline roam module disable gam | joined)"
-expect_eq 'module：disable 前缀 gam → gaming' "$got" 'gaming'
+got="$(compline roam module disable and | joined)"
+expect_eq 'module：disable 前缀 and → android' "$got" 'android'
+
+got="$(compline roam module list --host '' | joined)"
+expect_eq 'module：--host 只补 Linux 架构' "$got" 'x86_64-linux aarch64-linux'
 
 # --- mnt ---
 got="$(compline roam mnt '' | joined)"
