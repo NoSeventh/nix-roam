@@ -1,24 +1,5 @@
 #!/usr/bin/env bash
-# bootstrap/linux.sh
-#
-# 在一台干净的普通 Linux / WSL 上，从零搭建 Nix + Home Manager 便携 CLI 环境。
-# 覆盖完整链路：安装 Nix → 配置镜像 → 配置 GitHub token → 开启 flakes → 备份冲突文件 → 安装 HM → 激活。
-#
-# bootstrap/bootstrap.sh 保留为兼容入口。
-#
-# 用法（两种等价入口，flake target 默认按架构选择：x86_64 → x86_64-linux，aarch64 → aarch64-linux）：
-#     bash bootstrap/linux.sh [flake-target]     # 仓库内运行
-#     bash <(curl -fsSL https://gitee.com/qihaoxu/nix-roam/raw/master/bootstrap/linux.sh)
-#                                                # 仓库外一键运行：先把仓库取到 ~/nix-roam 再重跑本脚本
-#
-# 安装模式（环境变量 NIX_INSTALL_MODE，默认 auto）：
-#     multi  — systemd + sudo 可用（默认路径）：Determinate 安装器多用户安装，镜像信任写 /etc/nix
-#     single — 无 systemd / 无 sudo / 显式指定：官方安装器 --no-daemon 单用户安装，
-#              镜像写用户级 nix.conf（无 daemon 无需信任授权；/nix 前缀仍需一次性 root 创建——
-#              有 sudo 走 sudo，无 sudo 经交互 su 输 root 密码（用户合法但机器没装 sudo 的最小化
-#              发行版/WSL 不必再找管理员），两者皆不可用才打印手动命令退出，见步骤 1 与 run_as_root）
-#
-# 幂等：可安全重复运行。已完成的步骤会跳过；已被 home-manager 托管的文件（symlink）不会重复备份。
+# Linux / WSL2 安装流程。推荐从 bootstrap/bootstrap.sh 进入。
 set -euo pipefail
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -75,6 +56,15 @@ su_root() {  # $@ = 同上
   su -c "$cmd"
 }
 
+case "${1:-}" in
+  -h|--help)
+    echo '用法：bash bootstrap/bootstrap.sh [--check] [x86_64-linux|aarch64-linux]'
+    exit 0 ;;
+esac
+CHECK_ONLY=false
+if [ "${1:-}" = --check ]; then CHECK_ONLY=true; shift; fi
+[ "$#" -le 1 ] || { echo '错误：参数过多，请用 --help 查看用法。' >&2; exit 2; }
+
 # --- 0. 平台守卫 ---
 if [ "$(uname -s)" != Linux ] || [ -e /etc/NIXOS ]; then
   echo "错误：主线仅支持普通 Linux 和 WSL2，旧版配置见 archive/multi-platform。" >&2
@@ -83,52 +73,16 @@ fi
 
 # --- 0.1 WSL1 守卫 ---
 #     WSL1 无 systemd 且 syscall 覆盖不全，Nix 要求 WSL2；WSL2 内核名带 microsoft-standard 标记。
+platform=Linux
 case "$(uname -r)" in
-  *microsoft-standard*|*Microsoft-standard*) ;;  # WSL2，放行
+  *microsoft-standard*|*Microsoft-standard*) platform=WSL2 ;;
   *[Mm]icrosoft*)
     echo "错误：检测到 WSL1（内核 $(uname -r)）。请先在 Windows 侧执行 wsl --set-version <发行版> 2 升级到 WSL2 后重试。" >&2
     exit 1
     ;;
 esac
 
-# --- 0.5 仓库定位 / 自取 ---
-#     bootstrap/ 相对布局成立且能找到 flake.nix → 仓库内运行，直接用；
-#     否则（curl 管道 / 单独下载）先把仓库取到 CLONE_DIR（默认 ~/nix-roam）再 exec 仓库内副本重跑。
-#     git 优先；无 git 时退到 Gitee 压缩包（非 git 克隆，日后更新请改用 git clone）。
-REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-}")/.." 2>/dev/null && pwd)" || REPO_ROOT=""
-if [ -z "$REPO_ROOT" ] || [ ! -f "$REPO_ROOT/flake.nix" ]; then
-  CLONE_DIR="${CLONE_DIR:-$HOME/nix-roam}"
-  if [ -d "$CLONE_DIR/.git" ] && git -C "$CLONE_DIR" config --get remote.origin.url 2>/dev/null | grep -qE 'nixos-niri-noctalia|nix-roam'; then
-    log "复用已有仓库克隆：${CLONE_DIR}（如需更新请自行 git pull --ff-only）"
-  else
-    if [ -e "$CLONE_DIR" ]; then
-      echo "错误：${CLONE_DIR} 已存在且不是本仓库克隆；请移走，或用 CLONE_DIR=<目录> 指定其他位置。" >&2
-      exit 1
-    fi
-    if have git; then
-      git clone https://gitee.com/qihaoxu/nix-roam.git "$CLONE_DIR"
-    elif have curl; then
-      log "无 git，改用 Gitee 压缩包获取仓库"
-      mkdir -p "$CLONE_DIR"
-      curl -fsSL https://gitee.com/qihaoxu/nix-roam/repository/archive/master.tar.gz \
-        | tar -xz -C "$CLONE_DIR" --strip-components=1
-    else
-      echo "错误：仓库外运行需要 git 或 curl，请先安装其一后重试。" >&2
-      exit 1
-    fi
-  fi
-  exec bash "$CLONE_DIR/bootstrap/linux.sh" "$@"
-fi
-cd "$REPO_ROOT"
-
-# --- 运行日志：全程 tee 到带时间戳的文件，事后排查用（token 输入走 stdin 不入日志）---
-LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam"
-mkdir -p "$LOG_DIR"
-LOG_FILE="$LOG_DIR/linux-$(date +%Y%m%d-%H%M%S).log"
-exec > >(tee -a "$LOG_FILE") 2>&1
-log "运行日志：$LOG_FILE"
-
-# --- 0.6 默认 target 按架构 ---
+# --- 默认 target 按架构 ---
 #     standalone 输出名即系统名（flake.nix 的 homeConfigurations.x86_64-linux / aarch64-linux），
 #     不随用户名变化；默认 target 按本机架构选择，显式传参必须与本机架构一致（fail-loud）。
 case "$(uname -m)" in
@@ -146,23 +100,107 @@ if [ "$FLAKE_TARGET" != "$DEFAULT_TARGET" ]; then
   exit 1
 fi
 
-TS="$(date +%Y%m%d-%H%M%S)"
-NIX_CONF="$HOME/.config/nix/nix.conf"
-GITHUB_TOKEN_CONF="$HOME/.config/nix/github-access-tokens.conf"
+# 兼容单独下载的旧 linux.sh 入口。仓库获取与旧克隆识别集中到 bootstrap.sh。
+REPO_ROOT=''
+if [ -n "${BASH_SOURCE[0]:-}" ]; then
+  REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
+if [ -z "$REPO_ROOT" ] || [ ! -f "$REPO_ROOT/flake.nix" ] || [ ! -f "$REPO_ROOT/bootstrap/linux.sh" ]; then
+  if [ "$CHECK_ONLY" = true ]; then
+    echo '错误：请在仓库内运行 bash bootstrap/bootstrap.sh --check。' >&2
+    exit 1
+  fi
+  launcher="$(curl -fsSL https://gitee.com/qihaoxu/nix-roam/raw/master/bootstrap/bootstrap.sh)"
+  exec bash -c "$launcher" bootstrap.sh "$@"
+fi
+cd "$REPO_ROOT"
 
-# --- 0.7 目标用户守卫 ---
-#     standalone HM 只能为当前用户激活：meta.json 单点定义的用户名与当前登录用户不符时——
-#       · 目标用户已存在：不改动既有账号，提示直接以它登录重跑（root 可 su -l），或改 meta.json；
-#       · 交互终端且有提权能力（root 本身，或非 root 可 sudo）：询问是否创建该系统用户并切换
-#         过去继续（useradd -m + 交互设密码 + best-effort 提权组，仓库复制到新用户家目录后
-#         以它重跑本脚本）。
-#         root 直跑不加 sudo 前缀、切换用 runuser（缺失退 su -l）；无 sudo 二进制的机器上
-#         预建 /nix 并 chown 给新用户，让重跑落入单用户安装（多用户安装需要提权）。
-#       · 否则：fail-loud 中止并给出改 meta.json 单点定义的指引。
-#     均发生在改动任何系统 nix 配置之前，避免半配置状态。
+[ -f flake.lock ] || { echo '错误：缺少 flake.lock，请检查仓库是否完整。' >&2; exit 1; }
+# 引导阶段还不能假设有 jq。先检查三个字段，再进行任何写入。
 FLAKE_USER="$(sed -n 's/.*"username": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/meta.json" | head -n 1)"
 [ -n "$FLAKE_USER" ] || { echo "错误：无法从 meta.json 解析 username（文件缺失或格式变化）。" >&2; exit 1; }
 CURRENT_USER="$(id -un)"
+EXPECTED_HOME="/home/$FLAKE_USER"
+if [ "$CURRENT_USER" = "$FLAKE_USER" ] && [ "$HOME" != "$EXPECTED_HOME" ]; then
+  echo "错误：当前 HOME 为 $HOME，flake.nix 的目标家目录为 $EXPECTED_HOME。请检查登录环境。" >&2
+  exit 1
+fi
+TRUSTED_SUBSTITUTERS="$(sed -n 's/.*"substituters": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/meta.json" | head -n 1)"
+CACHIX_PUBLIC_KEY="$(sed -n 's/.*"nixCommunityCachixKey": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/meta.json" | head -n 1)"
+[ -n "$TRUSTED_SUBSTITUTERS" ] && [ -n "$CACHIX_PUBLIC_KEY" ] || { echo "错误：无法从 meta.json 解析 substituters / nixCommunityCachixKey（文件缺失或格式变化）。" >&2; exit 1; }
+
+case "${NIX_INSTALL_MODE:-auto}" in
+  auto|multi|single) ;;
+  *) echo "错误：NIX_INSTALL_MODE 仅支持 multi / single / auto。" >&2; exit 1 ;;
+esac
+
+# --check 不运行 sudo、安装器或 Nix，连日志目录也不创建。
+# 已装单用户 Nix 但尚未重开登录终端时，也应复用已有 profile。
+if ! have nix && [ -x "$HOME/.nix-profile/bin/nix" ]; then
+  export PATH="$HOME/.nix-profile/bin:$PATH"
+fi
+mode="${NIX_INSTALL_MODE:-auto}"
+if [ "$mode" = auto ]; then
+  if have nix && [ -S /nix/var/nix/daemon-socket/socket ]; then
+    mode=multi
+  elif have nix && [ -w /nix/store ]; then
+    mode=single
+  elif [ -d /run/systemd/system ] && have sudo; then
+    mode=auto
+  else
+    mode=single
+  fi
+fi
+
+DOTFILES=("$HOME/.bashrc" "$HOME/.gitconfig" "$HOME/.ssh/config" "$HOME/.profile")
+if [ "$CHECK_ONLY" = true ]; then
+  rc=0
+  printf '系统        %s %s (%s)\n' "$platform" "$(uname -r)" "$(uname -m)"
+  printf '目标        %s\n用户        %s（配置 %s）\n' "$FLAKE_TARGET" "$CURRENT_USER" "$FLAKE_USER"
+  printf '家目录      %s\n' "$HOME"
+  printf '安装模式    %s\n' "$mode"
+  if [ "$mode" = auto ]; then echo '            安装时验证 sudo，成功使用 multi，否则使用 single。'; fi
+  for cmd in nix home-manager curl sudo su; do
+    printf '%-12s %s\n' "$cmd" "$(command -v "$cmd" || echo '未找到')"
+  done
+  if [ -d /run/systemd/system ]; then echo 'systemd     可用'; else echo 'systemd     未检测到'; fi
+  if [ -d /nix ]; then df -h /nix; else df -h /; fi
+  if [ -f "local.$FLAKE_TARGET.json" ]; then
+    echo "选配        local.$FLAKE_TARGET.json"
+  else
+    echo '选配        默认 CLI'
+  fi
+  for f in "${DOTFILES[@]}"; do
+    if [ -f "$f" ] && [ ! -L "$f" ]; then echo "待备份      $f"; fi
+  done
+  if [ "$CURRENT_USER" != "$FLAKE_USER" ]; then
+    echo '错误：登录用户与 meta.json 不符。请换用户、修改 username 或在交互安装时选择建号。' >&2
+    rc=1
+  fi
+  if [ "$mode" = multi ] && { [ ! -d /run/systemd/system ] || ! have sudo; }; then
+    echo '错误：multi 需要 systemd 和 sudo。' >&2
+    rc=1
+  fi
+  if ! have nix; then
+    if ! have curl; then echo '错误：安装 Nix 需要 curl。' >&2; rc=1; fi
+    if [ "$mode" = single ] && [ ! -w /nix ] && ! have sudo && { ! have su || [ ! -t 0 ]; }; then
+      echo '错误：请先由管理员准备可写的 /nix，或在有提权能力的终端运行。' >&2
+      rc=1
+    fi
+  fi
+  if [ "$rc" = 0 ]; then echo '本地预检通过。未检查网络、密码或实际构建。'; fi
+  exit "$rc"
+fi
+
+TS="$(date +%Y%m%d-%H%M%S)"
+NIX_CONF="$HOME/.config/nix/nix.conf"
+GITHUB_TOKEN_CONF="$HOME/.config/nix/github-access-tokens.conf"
+LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam"
+mkdir -p "$LOG_DIR"
+LOG_FILE="$LOG_DIR/linux-$TS.log"
+exec > >(tee -a "$LOG_FILE") 2>&1
+log "运行日志：$LOG_FILE"
+
 if [ "$CURRENT_USER" != "$FLAKE_USER" ]; then
   if id "$FLAKE_USER" >/dev/null 2>&1; then
     echo "错误：当前用户 ${CURRENT_USER} 与 meta.json 定义的 username ${FLAKE_USER} 不一致，且系统已存在用户 ${FLAKE_USER}（不改动既有账号）。" >&2
@@ -271,35 +309,15 @@ if [ "$CURRENT_USER" != "$FLAKE_USER" ]; then
   fi
 fi
 
-# --- 0.8 安装模式判定 ---
-#     multi = systemd + sudo（Determinate 多用户 + /etc/nix daemon 信任，与旧版行为一致）；
-#     single = 其余情况（官方安装器 --no-daemon：无 systemd / 无 sudo 均可走，镜像走用户级配置）。
-#     NIX_INSTALL_MODE=multi|single 可显式指定；auto 按环境自动选择。
-if [ "${NIX_INSTALL_MODE:-auto}" = "auto" ]; then
-  if [ -d /run/systemd/system ] && have sudo && sudo -v 2>/dev/null; then
-    NIX_INSTALL_MODE=multi
-  else
-    NIX_INSTALL_MODE=single
-  fi
+if [ "$mode" = auto ]; then
+  if sudo -v 2>/dev/null; then mode=multi; else mode=single; fi
 fi
-case "$NIX_INSTALL_MODE" in
-  multi|single) ;;
-  *) echo "错误：NIX_INSTALL_MODE 仅支持 multi / single / auto（当前：${NIX_INSTALL_MODE}）。" >&2; exit 1 ;;
-esac
-if [ "$NIX_INSTALL_MODE" = "multi" ] && [ ! -d /run/systemd/system ]; then
-  echo "错误：multi 模式需要 systemd（Determinate 安装器依赖）；本机无 systemd，请用 NIX_INSTALL_MODE=single。" >&2
+if [ "$mode" = multi ] && { [ ! -d /run/systemd/system ] || ! have sudo; }; then
+  echo "错误：multi 模式需要 systemd 和 sudo，请核对已有 Nix 的安装模式。" >&2
   exit 1
 fi
-log "安装模式：${NIX_INSTALL_MODE}-user（systemd: $([ -d /run/systemd/system ] && echo yes || echo no)，sudo: $(have sudo && echo yes || echo no)，su: $(have su && echo yes || echo no)）"
-
-# --- 0.9 镜像元数据（单源自 meta.json；步骤 1 的安装器与步骤 2 共用）---
-#     提前到步骤 1 之前解析：单用户官方安装器收尾的 nix-env 会先查 substituter 再
-#     本地组装 profile，此刻镜像还没写进 nix.conf（步骤 2 才写），默认只查
-#     cache.nixos.org——国内直连慢路（实测 25MB 走 11m44s）会把收尾卡成分钟级；
-#     以 NIX_CONFIG 环境变量先行喂给安装器，connect-timeout 封顶慢路连接等待。
-TRUSTED_SUBSTITUTERS="$(sed -n 's/.*"substituters": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/meta.json" | head -n 1)"
-CACHIX_PUBLIC_KEY="$(sed -n 's/.*"nixCommunityCachixKey": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/meta.json" | head -n 1)"
-[ -n "$TRUSTED_SUBSTITUTERS" ] && [ -n "$CACHIX_PUBLIC_KEY" ] || { echo "错误：无法从 meta.json 解析 substituters / nixCommunityCachixKey（文件缺失或格式变化）。" >&2; exit 1; }
+NIX_INSTALL_MODE="$mode"
+log "目标 $FLAKE_TARGET，安装模式 $NIX_INSTALL_MODE"
 
 # ---------------------------------------------------------------------------
 # 1/7 安装 Nix
@@ -334,7 +352,7 @@ EOF
         exit 1
       fi
     fi
-    # 安装器及其内部 nix-env 经 NIX_CONFIG 走 meta.json 镜像（解析在 0.9），
+    # 安装器及其内部 nix-env 经 NIX_CONFIG 走 meta.json 镜像（解析在预检阶段），
     # connect-timeout 封顶慢路；步骤 2 会按模式重设同源配置
     export NIX_CONFIG="substituters = $TRUSTED_SUBSTITUTERS
 extra-trusted-public-keys = $CACHIX_PUBLIC_KEY
@@ -358,16 +376,14 @@ have nix || { echo "错误：nix 仍不可用。请打开新 shell 让 nix 进 P
 
 # ---------------------------------------------------------------------------
 # 2/7 配置国内镜像 + 社区缓存（cachix）
-#     multi ：写 /etc/nix/nix.custom.conf 的 trusted-substituters / trusted-public-keys
+#     multi ：写 /etc/nix/nix.custom.conf 的 trusted-substituters / extra-trusted-public-keys
 #             并让 nix.conf include（daemon 侧授权，用户级 substituters 才会被多用户 daemon 接受）
 #     single：无 daemon，用户级 nix.conf 的 substituters + 公钥直接生效，无需任何授权
 #     幂等：两种模式均已配置时跳过；用户 nix.conf 已是 HM 托管 symlink 时不追加（nix-cn.nix 接管同一列表）
 # ---------------------------------------------------------------------------
 log "2/7 配置国内镜像（${NIX_INSTALL_MODE}-user）"
-# 列表/公钥单源：repo 根 meta.json（home/nix-cn.nix 与 modules/fix-network.nix 读同一份，
-# 解析在 0.9——步骤 1 的安装器已先行经 NIX_CONFIG 用过同一份）
-# cachix 补官方 Hydra 常规任务不构建的路径（如 2026-09 曾全缓存 404 的 rainbow-delimiters-nvim）；
-# 列表自带 cache.nixos.org（官方源默认已受信，trusted-substituters 里重复列出无害）
+# 列表/公钥单源：repo 根 meta.json（home/nix-cn.nix 也读取该文件，
+# 解析在预检阶段——步骤 1 的安装器已先行经 NIX_CONFIG 用过同一份）
 if [ "$NIX_INSTALL_MODE" = "multi" ]; then
   NIX_CUSTOM_CONF="/etc/nix/nix.custom.conf"
   NIX_SYSTEM_CONF="/etc/nix/nix.conf"
@@ -407,8 +423,7 @@ else
       echo "    已写入社区缓存公钥（$NIX_CONF）"
     fi
   fi
-  # 本次会话立即生效（后续 nix profile install / home-manager 拉包直接走国内镜像；
-  # connect-timeout 沿用 0.9 的封顶——慢路 substituter 查询不再吃内核级 TCP 超时）
+  # 后续安装和构建使用同一组镜像。
   export NIX_CONFIG="substituters = $TRUSTED_SUBSTITUTERS
 extra-trusted-public-keys = $CACHIX_PUBLIC_KEY
 connect-timeout = 5"
@@ -464,38 +479,63 @@ else
   echo "    已写入 experimental-features = nix-command flakes"
 fi
 
-# ---------------------------------------------------------------------------
-# 5/7 备份将被 home-manager 接管的家目录文件
-#     仅备份「真实文件」；若已是 symlink（说明 HM 已托管），跳过 —— 保证幂等。
-# ---------------------------------------------------------------------------
-log "5/7 备份将被接管的文件"
-for f in "$HOME/.bashrc" "$HOME/.gitconfig" "$HOME/.ssh/config" "$HOME/.profile"; do
-  if [ -e "$f" ] && [ ! -L "$f" ]; then
-    mkdir -p "$(dirname "$f")"
-    cp -a "$f" "$f.bak-$TS"
-    rm -f "$f"
-    echo "    备份并移除：$f  ->  $f.bak-$TS"
-  fi
-done
-
-# ---------------------------------------------------------------------------
-# 6/7 永久安装 home-manager（nix profile install，命令常驻 ~/.nix-profile/bin）
-# ---------------------------------------------------------------------------
-log "6/7 安装 home-manager（永久）"
+# 先取得 CLI 和完整的激活产物。保留 HM switch 的世代注册和冲突检查。
+log "5/7 准备 Home Manager"
 export PATH="$HOME/.nix-profile/bin:$PATH"
-if have home-manager; then
-  echo "    home-manager 已安装，跳过"
-else
-  nix profile install github:nix-community/home-manager
+home_ref="path:./.#homeConfigurations.${FLAKE_TARGET}"
+if ! have home-manager; then
+  nix profile add --no-update-lock-file "$home_ref.config.programs.home-manager.package" || {
+    rc=$?
+    echo "Home Manager 安装失败，尚未备份用户文件。日志 $LOG_FILE" >&2
+    exit "$rc"
+  }
 fi
 have home-manager || { echo "错误：home-manager 安装失败。" >&2; exit 1; }
 
-# ---------------------------------------------------------------------------
-# 7/7 激活便携 CLI 环境
-#     -b backup：任何残留冲突文件自动加 .backup 后缀（兜底，避免激活中途失败）
-# ---------------------------------------------------------------------------
-log "7/7 激活 flake target: ${FLAKE_TARGET}"
+log "6/7 构建 $FLAKE_TARGET（尚未移动用户文件）"
+nix build --no-link --no-update-lock-file "$home_ref.activationPackage" || {
+  rc=$?
+  echo "构建失败，尚未备份用户文件。日志 $LOG_FILE" >&2
+  exit "$rc"
+}
+
+# 失败时只恢复本次移动的普通文件。已被占用的路径（包括悬空链接）留给用户核对。
+restore_dotfiles() {
+  local rc=$? f backup
+  trap - EXIT HUP INT TERM
+  for f in "${moved[@]+"${moved[@]}"}"; do
+    backup="$f.bak-$TS"
+    [ -f "$backup" ] && [ ! -L "$backup" ] || continue
+    if [ ! -e "$f" ] && [ ! -L "$f" ] && mv -nT -- "$backup" "$f" && [ ! -e "$backup" ]; then
+      echo "已恢复 $f" >&2
+    else
+      echo "未覆盖 $f，原文件保留在 $backup" >&2
+    fi
+  done
+  echo "安装未完成，请检查 $LOG_FILE 及 Home Manager 世代。" >&2
+  exit "$rc"
+}
+
+log "7/7 备份并激活 $FLAKE_TARGET"
+moved=()
+trap restore_dotfiles EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+for f in "${DOTFILES[@]}"; do
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
+  backup="$f.bak-$TS"
+  if [ -e "$backup" ] || [ -L "$backup" ]; then
+    echo "错误：备份已存在 $backup，未覆盖。" >&2
+    exit 1
+  fi
+  moved+=("$f")
+  mv -nT -- "$f" "$backup"
+  [ ! -e "$f" ] || { echo "错误：无法备份 $f。" >&2; exit 1; }
+  echo "已备份 $f 到 $backup"
+done
 home-manager switch -b backup --flake "path:./.#${FLAKE_TARGET}"
+trap - EXIT HUP INT TERM
 
 # 激活后自检（fail-loud）：HM 接管 bash 登录链后，单用户安装在用户 dotfile 里写下的
 # PATH 钩子会随之失效 —— default.nix 的 home.sessionPath 负责补上；此处用
@@ -513,13 +553,8 @@ cat <<EOF
 
 完成。请打开新 shell（或 exec bash -l）以加载新环境。
 
-  · 安装模式：${NIX_INSTALL_MODE}-user$( [ "$NIX_INSTALL_MODE" = "single" ] && echo '（无 daemon：镜像/ flakes/token 均在用户级 nix.conf；升级 nix 本体请重跑官方安装器）' )
-  · 被接管文件的原版备份在：~/*.bak-${TS} 与 ~/.profile.backup
-  · ⚠️ programs.ssh 用 enableDefaultConfig=false，新 ~/.ssh/config 只含 HM 定义的 host。
-    如果你旧 ssh config（备份在 ~/.ssh/config.bak-${TS}）里还有别的 host，需要手动合并回
-    home/common.nix 的 programs.ssh。
-  · 实际使用 zsh / fish 时（登录 shell 是它，或对应 rc 文件已存在）：激活会幂等追加
-    带守卫的 HM 会话环境加载段（fish 无 bass 时仅加 PATH，完整变量需 bash/zsh 或安装 bass）；
-    bash-only 的机器不会凭空创建这些 rc 文件。
-  · 以后更新配置： cd ${REPO_ROOT} && home-manager switch --flake path:./.#${FLAKE_TARGET}
+  · 首次激活已完成，无需再次 switch。
+  · 核对日志中的 .bak-$TS 及 Home Manager 创建的 .backup 文件，按需合并原 SSH 主机配置。
+  · 使用 zsh 或 fish 时请重开交互终端。fish 无 bass 时仅加入 profile 路径。
+  · 日常维护：cd "$REPO_ROOT" 后使用 roam status、roam module list 和 roam switch。
 EOF

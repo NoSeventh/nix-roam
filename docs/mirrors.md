@@ -4,7 +4,7 @@
 
 ## 二进制缓存
 
-镜像列表依次包含南京大学、清华、中科大、上海交大、官方缓存和 nix-community Cachix。CERNET / MirrorZ 的帮助与索引页不能直接用作缓存。二进制缓存提供已有的 store 路径，flake 输入仍需访问上游源码。插件更新后可能没有现成缓存，历史实例见 [验证记录](VALIDATION.md)。
+镜像列表依次包含南京大学、清华、中科大、上海交大、官方缓存和 nix-community Cachix。CERNET / MirrorZ 的帮助与索引页不能直接用作缓存。二进制缓存提供已有的 store 路径，flake 输入仍需访问上游源码。插件更新后可能没有现成缓存，排查步骤见[下载和构建](troubleshooting.md#下载和构建)。
 
 [home/nix-cn.nix](../home/nix-cn.nix) 设置 `nix-command`、`flakes`、缓存列表、`connect-timeout = 5` 和 `fallback = true`。
 

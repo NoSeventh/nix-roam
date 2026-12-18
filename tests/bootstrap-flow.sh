@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# Run both entry points with only fixture commands, paths and dotfiles.
+set -euo pipefail
+repo="${ROAM_TEST_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+export HOME="$work/home" XDG_STATE_HOME="$work/state" TRACE="$work/trace"
+export CLONE_DIR="$work/repo" FIXTURE="$work"
+bin="$work/bin"
+entry="$CLONE_DIR/bootstrap/bootstrap.sh"
+mkdir -p "$CLONE_DIR/bootstrap" "$bin" "$work/nix" "$HOME/.ssh"
+touch "$CLONE_DIR/flake.nix" "$CLONE_DIR/flake.lock"
+for name in bootstrap linux; do
+  sed -e "s|/etc/NIXOS|$work/NIXOS|g" -e "s| /nix| $work/nix|g" \
+    -e "s|^EXPECTED_HOME=.*|EXPECTED_HOME=\"$work/home\"|" \
+    -e "s|/run/systemd/system|$work/systemd|g" -e "s|/etc/nix|$work/etc/nix|g" \
+    "$repo/bootstrap/$name.sh" > "$CLONE_DIR/bootstrap/$name.sh"
+done
+cp "$repo/tests/fixtures/meta-good/meta.json" "$CLONE_DIR/meta.json"
+for cmd in cat cp df dirname grep head ln mkdir mv sed tee; do
+  ln -s "$(command -v "$cmd")" "$bin/$cmd"
+done
+ln -s "$BASH" "$bin/bash"
+ln -s "$BASH" "$bin/sh"
+stub() {
+  { printf '#!%s\nset -eu\n' "$BASH"; cat; } > "$1"
+  chmod +x "$1"
+}
+stub "$bin/uname" <<'EOF'
+case "$1" in
+  -s) echo Linux ;;
+  -r) echo 6.18-microsoft-standard-WSL2 ;;
+  -m) echo "${ARCH:-x86_64}" ;;
+esac
+EOF
+stub "$bin/id" <<'EOF'
+echo "${LOGIN:-tester}"
+EOF
+stub "$bin/date" <<'EOF'
+echo stamp
+EOF
+stub "$bin/sudo" <<'EOF'
+echo "sudo $*" >> "$TRACE"
+case "$1" in
+  -v) exit 0 ;;
+  grep|mkdir|tee|sed)
+    [[ "${!#}" == "$FIXTURE/etc/nix"* ]] || exit 90
+    exec "$@" ;;
+  *) exit 90 ;;
+esac
+EOF
+stub "$bin/curl" <<'EOF'
+echo "curl $*" >> "$TRACE"
+case "$2" in
+  */bootstrap/bootstrap.sh) cat "$CLONE_DIR/bootstrap/bootstrap.sh" ;;
+  https://nixos.org/nix/install)
+    echo 'test "$1" = --no-daemon && cp "$FIXTURE/nix-stub" "$FIXTURE/bin/nix"' ;;
+  *) exit 91 ;;
+esac
+EOF
+stub "$work/nix-stub" <<'EOF'
+echo "nix $*" >> "$TRACE"
+if [ "${ORIGINAL:-}" = yes ]; then grep -qx original "$HOME/.bashrc"; fi
+case "$1" in
+  profile)
+    [ "${FAIL_AT:-}" != profile ] || exit 41
+    mkdir -p "$HOME/.nix-profile/bin"
+    cp "$FIXTURE/hm" "$HOME/.nix-profile/bin/home-manager" ;;
+  build) [ "${FAIL_AT:-}" != build ] || exit 42 ;;
+  *) exit 92 ;;
+esac
+EOF
+stub "$work/hm" <<'EOF'
+echo "hm $*" >> "$TRACE"
+[ ! -f "$HOME/.bashrc" ]
+case "${FAIL_AT:-}" in
+  switch) exit 43 ;;
+  occupied)
+    echo new > "$HOME/.bashrc"
+    ln -s missing "$HOME/.profile"
+    exit 44 ;;
+esac
+EOF
+stub "$bin/env" <<'EOF'
+[ "$1" = -i ]
+echo login >> "$TRACE"
+[ "${FAIL_AT:-}" != login ]
+EOF
+
+count=0
+run_case() {
+  local expected="$1" rc=0
+  shift
+  : > "$TRACE"
+  output="$(PATH="$bin" NIX_INSTALL_MODE="${MODE:-auto}" bash "$@" </dev/null 2>&1)" || rc=$?
+  if [ "$rc" != "$expected" ]; then
+    printf 'bootstrap-flow: expected %s, got %s\n%s\n' "$expected" "$rc" "$output" >&2
+    exit 1
+  fi
+  count=$((count + 1))
+}
+trap 'echo "bootstrap-flow: failed at line $LINENO" >&2' ERR
+echo original > "$HOME/.bashrc"
+echo original > "$HOME/.ssh/config"
+echo original > "$HOME/.profile"
+ln -s missing "$HOME/.gitconfig"
+echo '{"modules":[]}' > "$CLONE_DIR/local.x86_64-linux.json"
+run_case 0 "$entry" --check
+[[ "$output" == *WSL2*local.x86_64-linux.json*".bashrc"* ]]
+[ ! -s "$TRACE" ]
+ARCH=aarch64 run_case 0 "$entry" --check aarch64-linux
+[[ "$output" == *aarch64-linux*默认* ]]
+HOME="$work/unexpected" run_case 1 "$entry"
+[[ "$output" == *目标家目录* ]]
+LOGIN=other run_case 1 "$entry" --check
+MODE=multi run_case 1 "$entry" --check
+MODE=bad run_case 1 "$entry"
+run_case 2 "$entry" --check x86_64-linux extra
+mv "$CLONE_DIR/meta.json" "$work/meta"
+echo '{"username":"tester"}' > "$CLONE_DIR/meta.json"
+run_case 1 "$entry"
+mv "$work/meta" "$CLONE_DIR/meta.json"
+[ ! -d "$XDG_STATE_HOME" ] && [ ! -d "$HOME/.config" ] || exit 1
+
+# Installer, CLI and pre-build must all precede moving any files.
+export ORIGINAL=yes
+FAIL_AT=profile run_case 41 "$entry"
+grep -qx 'curl -fsSL https://nixos.org/nix/install' "$TRACE"
+grep -Fxq 'nix profile add --no-update-lock-file path:./.#homeConfigurations.x86_64-linux.config.programs.home-manager.package' "$TRACE"
+FAIL_AT=build run_case 42 "$entry"
+grep -qx original "$HOME/.bashrc"
+[ ! -e "$HOME/.bashrc.bak-stamp" ]
+echo prior > "$HOME/.ssh/config.bak-stamp"
+run_case 1 "$entry"
+grep -qx original "$HOME/.bashrc"
+grep -qx prior "$HOME/.ssh/config.bak-stamp"
+rm "$HOME/.ssh/config.bak-stamp"
+FAIL_AT=switch run_case 43 "$entry"
+for f in .bashrc .profile .ssh/config; do
+  grep -qx original "$HOME/$f"
+  [ ! -e "$HOME/$f.bak-stamp" ]
+done
+FAIL_AT=occupied run_case 44 "$entry"
+grep -qx new "$HOME/.bashrc"
+[ -L "$HOME/.profile" ]
+grep -qx original "$HOME/.profile.bak-stamp"
+grep -qx original "$HOME/.ssh/config"
+grep -qx original "$HOME/.bashrc.bak-stamp"
+unset ORIGINAL
+rm "$HOME/.bashrc"
+FAIL_AT=login run_case 1 "$entry"
+[ ! -e "$HOME/.ssh/config" ]
+grep -qx original "$HOME/.ssh/config.bak-stamp"
+[ -L "$HOME/.gitconfig" ]
+
+# Repeat from the compatibility entry with managed files and an existing CLI.
+mv "$HOME/.config/nix/nix.conf" "$work/managed"
+ln -s "$work/managed" "$HOME/.config/nix/nix.conf"
+cp "$work/managed" "$work/before"
+run_case 0 "$CLONE_DIR/bootstrap/linux.sh"
+[ "$(cat "$TRACE")" = 'nix build --no-link --no-update-lock-file path:./.#homeConfigurations.x86_64-linux.activationPackage
+hm switch -b backup --flake path:./.#x86_64-linux
+login' ]
+cmp "$work/before" "$work/managed"
+grep -q '首次激活已完成' "$XDG_STATE_HOME/nix-roam/linux-stamp.log"
+
+# Existing user Nix wins even on a systemd host. No privilege checks in --check.
+mkdir -p "$work/systemd" "$work/nix/store"
+mv "$bin/nix" "$HOME/.nix-profile/bin/nix"
+run_case 0 "$entry" --check
+[[ "$output" == *single*".nix-profile/bin/nix"* ]]
+[ ! -s "$TRACE" ]
+MODE=multi run_case 0 "$entry" --check
+[ ! -s "$TRACE" ]
+MODE=multi run_case 0 "$entry"
+grep -Fxq '!include nix.custom.conf' "$work/etc/nix/nix.conf"
+grep -Fxq 'trusted-substituters = https://cache.example.org/store' "$work/etc/nix/nix.custom.conf"
+grep -q '^extra-trusted-public-keys = cache.example.org-1:' "$work/etc/nix/nix.custom.conf"
+if grep -q 'trusted-users' "$work/etc/nix/nix.custom.conf"; then exit 1; fi
+cmp "$work/before" "$work/managed"
+
+# Downloaded legacy script delegates checkout detection to the new entry.
+mkdir -p "$CLONE_DIR/.git" "$work/raw"
+cp "$CLONE_DIR/bootstrap/"*.sh "$work/raw/"
+stub "$bin/git" <<'EOF'
+[ "$*" = "-C $CLONE_DIR config --get remote.origin.url" ]
+echo nixos-niri-noctalia
+EOF
+run_case 1 "$work/raw/bootstrap.sh" --check
+[ ! -s "$TRACE" ]
+ARCH=aarch64 run_case 0 "$work/raw/linux.sh" aarch64-linux
+grep -Fxq 'hm switch -b backup --flake path:./.#aarch64-linux' "$TRACE"
+echo "bootstrap-flow: $count passed, 0 failed"

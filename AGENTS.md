@@ -21,8 +21,10 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
 
 ## Install, operate and validate
 
-- Fresh machine, `bash bootstrap/linux.sh`. Keep `bootstrap/bootstrap.sh` as a
-  compatible local and remote entry. Routine changes use `roam switch` or
+- Fresh machines use `bash bootstrap/bootstrap.sh` for installation and first
+  activation. Keep the local and remote `bootstrap/linux.sh` entries working.
+  Local `--check` must avoid downloads, Nix execution, sudo and writes.
+  Routine changes use `roam switch` or
   `home-manager switch --flake path:./.#x86_64-linux` (ARM `aarch64-linux`).
 - `roam` is the maintenance entry. Do not restore `hms` or `nrs` aliases.
   Keep the login-user guard before `nh home switch --diff always --configuration <system> path:./.`.
@@ -83,6 +85,10 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   `/etc/nix/nix.custom.conf`. Do not grant blanket trusted-users. Use single-user
   nix.conf for single-user trust. Keep restricted keys out of common HM settings.
 - Keep logging under the state directory and preserve backup and symlink guards.
+  Install a missing Home Manager CLI from the locked home configuration.
+  Build the activation package before moving dotfiles. On failure only restore
+  this run's backups to unoccupied paths. After a successful switch leave the
+  generation in place even if the login check fails. See [troubleshooting](docs/troubleshooting.md).
   Keep `run_as_root` and `su_root` as top-level multiline bodies for tests.
   Tokens live outside Git and the store in 0600 `~/.config/nix/github-access-tokens.conf`
   via optional `!include`. Read tokens through stdin and never log them.
