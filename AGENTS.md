@@ -107,7 +107,8 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   library store path. Tools come from the CLI profile or bootstrap, without
   runtimeInputs. Test stubs use $BASH shebangs. Completion tests require
   bashInteractive.
-- Run `bash tests/run-all.sh` and `nix flake check`. The latter checks
+- Run `bash tests/run-all.sh` and `nix flake check`. The latter uses
+  `lib/checks.nix` to check
   input-method-defaults, selection-metadata, shellcheck-scripts and
   roam-unit-tests, including every command library file.
 - CI evaluates both default Linux outputs and builds x86_64. The separate

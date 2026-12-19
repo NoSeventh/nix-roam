@@ -11,7 +11,7 @@
 # git 桩：gate 只应调 git diff --name-only <remote> <local>；按场景导出
 # GIT_STUB_DIFF（多行差异清单，空串=空差异）与 GIT_STUB_BAD_SHA（命中该 remote
 # sha 时模拟本地缺失，rc 128）；桩收到其它 git 调用一律失败点名，防语义漂移。
-# 文件尾部另有静态审计：.nix 不得引用 EVAL_SKIP_RE 清单内路径（flake.nix 对
+# 文件尾部另有静态审计：.nix 不得引用 EVAL_SKIP_RE 清单内路径（lib/checks.nix 对
 # tests/ 的 checks 引用除外）——黑名单与 Nix 引用交叉时此处先红。
 # 运行：检出内 bash tests/prepush-gate.sh；或经 flake checks（ROAM_TEST_REPO）。
 set -u
@@ -125,8 +125,8 @@ expect_rc 'gate：空 stdin（无可推送增量）放行' 1 "$rc"
 # --- 静态审计：黑名单与 Nix 引用不得交叉 ---
 # 黑名单的反向风险是「Nix 开始引用清单内路径」（readFile ./docs/foo.txt、
 # import ./tests/bar.nix 之类）——该文件改动会移动两个 Linux 输出 drvPath 而门控放行。
-# grep 级钉住两件事：全仓 .nix 的相对路径字面量指向清单目录的引用仅 flake.nix
-# 对 ${./tests} 的一处（checks 专用，不进两个 Linux 输出闭包）；清单目录内不存在 .nix
+# grep 级钉住两件事：全仓 .nix 的相对路径字面量指向清单目录的引用仅 lib/checks.nix
+# 对 ${../tests} 的一处（checks 专用，不进两个 Linux 输出闭包）；清单目录内不存在 .nix
 # 文件（藏不进 import）。
 if [ -n "${EVAL_SKIP_RE:-}" ]; then
   ok "EVAL_SKIP_RE 已定义（黑名单非空）"
@@ -134,8 +134,8 @@ else
   bad "EVAL_SKIP_RE 未定义/为空（钩子变量改名了？审计与门控脱钩）"
 fi
 n_ref="$(grep -rnE --include='*.nix' '(\.\./|\./)(\.github|\.githooks|bootstrap|docs|tests)(/|[}"])' "$REPO" | grep -c . || true)"
-if [ "$n_ref" = 1 ]; then
-  ok ".nix 引用清单目录仅 1 处（flake.nix \${./tests}，checks 专用）"
+if [ "$n_ref" = 1 ] && grep -Fq "\${../tests}/run-all.sh" "$REPO/lib/checks.nix"; then
+  ok ".nix 引用清单目录仅 1 处（lib/checks.nix \${../tests}，checks 专用）"
 else
   bad ".nix 引用清单目录 $n_ref 处（期望 1）：黑名单与 Nix 引用交叉——先移文件或改清单，再更新本断言"
 fi
