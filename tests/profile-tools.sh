@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Run in a checkout with only the built Home Manager commands available.
+set -euo pipefail
+export PATH="${1:?pass an activation package}/home-path/bin"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+export HOME="$work"
+mkdir "$work/modules"
+cp meta.json flake.nix flake.lock "$work/"
+cp modules/registry.json "$work/modules/"
+cd "$work"
+for cmd in bash awk grep sed diff tar gzip xz zip unzip ssh ssh-keygen find xargs \
+  findmnt mountpoint flock env mktemp mv; do
+  test -x "$PATH/$cmd" || { echo "Missing profile tool $cmd" >&2; exit 1; }
+done
+for cmd in mount umount su; do test ! -e "$PATH/$cmd"; done
+ssh -V
+flock "$work/lock" true
+findmnt --version
+mountpoint --version
+roam info
+roam flake --all >/dev/null
+file=local.x86_64-linux.json
+echo '{"host":"x86_64-linux","layout":"scenarios-v1","modules":[]}' > "$file"
+roam module enable rust --host x86_64-linux
+jq -e '.modules == ["rust"]' "$file"
+roam module disable rust --host x86_64-linux
+jq -e '.modules == []' "$file"

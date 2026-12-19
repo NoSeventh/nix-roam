@@ -81,8 +81,60 @@ cmd_status() {
   printf '状态      : %s\n' "$DRIFT_VERDICT"
 }
 
+# 使用调用者的报告函数，检查当前 PATH 实际命中的命令，允许用户主动覆盖。
+doctor_profile() {
+  local cmd found expected
+  for cmd in bash git ssh curl jq gcc uname grep sed awk mktemp; do
+    expected="$HOME/.nix-profile/bin/$cmd"
+    if ! found="$(type -P "$cmd")"; then
+      fail "缺少 $cmd，检查 Home Manager 激活结果和 PATH"
+    elif [ ! -x "$expected" ]; then
+      warn "$cmd 来自 $found，用户 profile 中未找到，检查是否已切换新版配置"
+    elif [ "$found" -ef "$expected" ]; then
+      ok "$cmd → $found"
+    else
+      warn "$cmd → $found，覆盖 $expected（如为项目环境可忽略）"
+    fi
+  done
+  for cmd in axon-cli distrobox npm; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+      out "  · 可选外部命令 $cmd 未找到，相关别名需要自行提供该命令"
+    fi
+  done
+}
+
+# 仅读取选择和本地条件，不调用 ssh、访问挂载目录或建立连接。
+doctor_mount() {
+  local device="$1" target file selected host cmd
+  target="$(standalone_target)" || return 1
+  file="$(local_file "$target")"
+  [ -f "$file" ] || return 0
+  selected="$(local_selection_read "$target")" || { fail "无法读取 $file"; return 0; }
+  sel_has "$selected" mnt || return 0
+  for cmd in sshfs ssh-keygen findmnt flock mountpoint; do
+    command -v "$cmd" >/dev/null 2>&1 || fail "mnt 缺少 $cmd，请检查用户 profile"
+  done
+  if [ -c "$device" ] && [ -r "$device" ] && [ -w "$device" ]; then
+    ok "mnt 当前用户可读写 $device"
+  else
+    warn "mnt 需要宿主提供 FUSE 字符设备 $device 和读写权限"
+  fi
+  if ! command -v fusermount3 >/dev/null 2>&1 && ! command -v fusermount >/dev/null 2>&1; then
+    warn 'mnt 需要宿主提供可用的 fusermount3 或 fusermount'
+  fi
+  # shellcheck disable=SC2154  # mnt.sh 定义远程地址，包含用户覆盖值。
+  host="${mnt_remote#*@}"
+  host="${host%%:/*}"
+  if ssh-keygen -F "$host" -f "$HOME/.ssh/known_hosts" >/dev/null 2>&1; then
+    ok "mnt 已在用户 known_hosts 找到 $host"
+  else
+    warn "mnt 未在 ~/.ssh/known_hosts 找到 $host，请核对主机指纹或自定义 SSH 设置"
+  fi
+}
+
 cmd_doctor() (
   local log fails=0 warns=0 have_generations=false u parts avail_k avail_g subs s code gens oldest
+  [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ "$1" = --offline ]; } || die '用法：roam doctor [--offline]'
   repo_check
   log="$(new_log doctor)"
   : >"$log"
@@ -102,6 +154,8 @@ cmd_doctor() (
     fails=$((fails + 1))
   }
   out "roam doctor — $(date '+%F %T')（Home Manager，$(uname -srm)）"
+  doctor_profile
+  doctor_mount /dev/fuse
 
   # 1. 用户守卫
   u="$(meta_username)"
@@ -145,7 +199,9 @@ cmd_doctor() (
   # 4. 镜像可达性（meta.json 单点定义的 substituters；任何 HTTP 码=服务器应答）
   require_jq
   subs="$(jq -ser 'if length == 1 then .[0] else error("expected one JSON document") end | .substituters | select(type == "string" and length > 0)' meta.json)" || die 'meta.json 缺有效 substituters'
-  if command -v curl >/dev/null 2>&1 && [ -n "$subs" ]; then
+  if [ "${1:-}" = --offline ]; then
+    out '  · 离线检查，跳过镜像探测'
+  elif command -v curl >/dev/null 2>&1 && [ -n "$subs" ]; then
     # shellcheck disable=SC2086
     for s in $subs; do
       code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "$s" 2>/dev/null || true)"
@@ -160,9 +216,10 @@ cmd_doctor() (
   fi
 
   # 5. 漂移
-  if [ "$have_generations" = true ] && compute_drift; then
+  if [ "$have_generations" = true ] && compute_drift "$@"; then
     case "$DRIFT_VERDICT" in
       一致*) ok "${DRIFT_VERDICT}" ;;
+      激活记录不一致*) fail "${DRIFT_VERDICT}" ;;
       *) warn "${DRIFT_VERDICT}" ;;
     esac
   else

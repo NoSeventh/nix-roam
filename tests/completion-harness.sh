@@ -54,6 +54,9 @@ expect_eq '前缀 - → 帮助旗标' "$got" '-h --help'
 # --- check：旗标 + 两个目标 + 旗标后补目标 ---
 got="$(compline roam check '' | joined)"
 expect_eq 'check：旗标 + 两个目标' "$got" '--build x86_64-linux aarch64-linux'
+got="$(compline roam doctor --o | joined)"
+expect_eq "doctor 离线补全" "$got" "--offline"
+
 got="$(compline roam check --b | joined)"
 expect_eq 'check：--b → --build' "$got" '--build'
 got="$(compline roam check ws | joined)"

@@ -28,6 +28,7 @@ integrations() {
 integrations | jq -e 'all(.[]; . == false)'
 if [ "${1:-}" = --build ]; then
   base="$(nix build --no-link --print-out-paths "$output.activationPackage")"
+  bash tests/profile-tools.sh "$base"
   for cmd in gcc g++ gdb cmake ninja make pkg-config uv git nvim roam; do
     test -x "$base/home-path/bin/$cmd"
   done

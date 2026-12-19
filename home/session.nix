@@ -1,14 +1,33 @@
-{ config, lib, ... }:
-{
+{ config, lib, pkgs, ... }:
+let
   # Bash 登录文件由 HM 接管后仍需保留单用户 Nix 的 profile 路径。
-  home.sessionPath = [
+  managedPaths = [
     "${config.home.homeDirectory}/bin"
     "${config.home.homeDirectory}/.local/bin"
     "${config.home.homeDirectory}/go/bin"
     "${config.home.homeDirectory}/.bun/bin"
     "${config.home.homeDirectory}/.npm-global/bin"
     "${config.home.homeDirectory}/.nix-profile/bin"
+    "/nix/var/nix/profiles/default/bin"
   ];
+
+  # /etc/profile 可能重新排过 PATH，继承的 HM 标记也可能让加载器提前返回。
+  orderPath = pkgs.writeText "nix-roam-path.bash" (builtins.readFile ./session-path.bash + ''
+    nix_roam_order_path ${lib.escapeShellArgs managedPaths}
+    unset -f nix_roam_order_path
+  '');
+in
+{
+  home.sessionPath = managedPaths;
+  programs.bash.profileExtra = ''
+    if [ -n "''${BASH_VERSION:-}" ]; then . "${orderPath}"; fi
+  '';
+  programs.bash.bashrcExtra = ''
+    if [[ $- == *i* ]]; then
+      . "${config.home.sessionVariablesPackage}/etc/profile.d/hm-session-vars.sh"
+      . "${orderPath}"
+    fi
+  '';
 
   # 非 bash 登录 shell 的会话环境兜底：
   # 不启用 programs.zsh / programs.fish、不接管 rc 文件，只在每次激活时幂等地追加带守卫的

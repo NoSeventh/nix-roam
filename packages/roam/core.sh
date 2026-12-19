@@ -7,7 +7,7 @@ usage() {
 
   switch [args...]   校验 meta.json 用户，以 nh home switch 切换并记录日志
   status             漂移检测：检出求值 vs 运行世代（一致/已回滚/漂移），附 git 提交
-  doctor             只读体检：磁盘/世代/镜像可达/用户守卫/漂移；
+  doctor [--offline] 检查命令来源、选配挂载、磁盘、世代、镜像与用户。离线时跳过镜像探测
                      写 doctor-*.log，存在 ✗ 时退出码 1
   rollback [N|--list]
                      回滚：重激活旧世代（缺省=上一个内容不同的世代，

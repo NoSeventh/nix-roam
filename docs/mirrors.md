@@ -8,9 +8,9 @@
 
 [home/nix-cn.nix](../home/nix-cn.nix) 设置 `nix-command`、`flakes`、缓存列表、`connect-timeout = 5` 和 `fallback = true`。
 
-- 多用户模式在 `/etc/nix/nix.custom.conf` 配置 `trusted-substituters` 和 `extra-trusted-public-keys`，由 `/etc/nix/nix.conf` 包含。修改后核对 daemon 是否已重新加载配置。无需赋予用户全局信任。
+- 多用户模式在 `/etc/nix/nix.custom.conf` 配置 `trusted-substituters` 和 `extra-trusted-public-keys`，由 `/etc/nix/nix.conf` 包含。已有管理员镜像列表时，用 `extra-trusted-substituters` 追加。复用 daemon 且无法提权时沿用现有设置。修改后核对 daemon 是否已重新加载配置。无需赋予用户全局信任。
 - 单用户模式没有 daemon。引导阶段在用户 `nix.conf` 写入镜像和额外公钥，并通过 `NIX_CONFIG` 供当前安装会话使用。Home Manager 管理的通用配置不声明受限公钥。若单用户安装接管配置后需要持久保留额外公钥，请核对实际生效的信任配置。
-- 已安装机器调整缓存时需单独检查旧的 daemon 设置和公钥。脚本为避免重复追加会识别已有的社区缓存标记。`roam doctor` 的 HTTP 探测只表示服务器有响应，不能保证特定软件包已缓存或签名可用。
+- 已安装机器调整缓存时需单独检查旧的 daemon 设置和公钥。重复引导会识别已写入的列表、公钥和包含指令。`roam doctor` 的 HTTP 探测只表示服务器有响应，不能保证特定软件包已缓存或签名可用。
 
 GitHub API token 仅通过 `!include` 引入仓库外的文件，见 [引导说明](bootstrap.md)。不要把凭据放入检出目录，包括被 Git 忽略的文件。
 

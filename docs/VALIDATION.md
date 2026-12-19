@@ -4,6 +4,22 @@
 
 多系统时期的完整记录可在有提交历史的检出中用 `git show b393582:docs/VALIDATION.md` 查阅。旧版实现见 `d4e6df9`。主线从下方 2026-12-18 的迁移开始。
 
+## 2026-12-20 第四轮 4.1 至 4.4  减少命令行环境的发行版依赖
+
+Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 2.35.2，无 `/etc/NIXOS`。与 `dceea9c` 的同一份依赖锁、相同选配对照。宿主运行只读预检，保留第 23 代，`flake.lock` 和本机选配文件校验和未变。
+
+| x86_64 实构建 | 原命令数 | 新命令数 | 运行闭包增量 |
+|---|---:|---:|---:|
+| Git 默认 | 105 | 284 | 33.9 MiB |
+| 本机八个模块 | 244 | 423 | 4.6 MiB |
+
+对比激活包 `home-path/bin` 的名称和文件指向，原有命令全部保留，原命令中只有 `roam` 指向新产物。体积取自 `nix path-info -S` 的 NAR 字节。两个激活包均通过 [profile-tools.sh](../tests/profile-tools.sh)。受限 PATH 下另用 GCC、CMake、Ninja 编译运行 C++，测试 tar.xz 和 ZIP，检查 uv、ROOT、Lean、Rust、Go 和 Typst 版本。
+
+- `bash tests/run-all.sh` 共 471 项通过，含 36 个引导流程场景。真实 Nix 推送快照测试另通过 20 项。通过 Bash 语法、ShellCheck、Nix 格式及解析、`nix flake check`、两架构默认激活包及全部 checks 求值、本地文档链接和差异检查。
+- 在断网 Bubblewrap 环境隔离 HOME 和 Nix 写入。用已缓存的单用户 Nix，验证两个本地入口的首次与重复引导、备份、干净 Bash 登录和交互 PATH。另将 `homeDirectory` 改为 `/home/shared/roam-user`，引导前的 PATH 仅放基本命令，未提供 Git、jq、Python 或 mv。验证 zsh 和 fish 原配置保留且加载段只追加一次。含 `..` 的家目录在脚本与 flake 中均被拒绝。
+- 在隔离环境激活本机旧世代，再直接切换到未标记选配，验证迁移保护生效、旧工具仍在使用、`roam status` 能发现登记与激活记录不同。对副本执行两次 `module migrate --keep-selection`，核对原文件备份、模块顺序和幂等性。用 `roam switch` 成功切换，`doctor --offline` 报告一致，并提示沙箱缺少 FUSE 设备、卸载程序和主机记录。仅查询已有 SSHFS 挂载表和未挂载路径，未连接远端。
+- 隔离 Git 快照运行 `bash tests/linux-matrix.sh`，验证负例、20 个单模块和全开组合。补充世代诊断后再次求值全开激活包。全开构建的预演显示需额外下载 8.5 GiB 并构建 QGIS，未执行全开实构建、TeX 出图或桌面会话测试。ARM64 仅求值。全新 Nix 下载、远程入口、提权和 daemon 权限分支使用替身测试。
+
 ## 2026-12-19 第三轮  通用开发环境与场景迁移
 
 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 2.35.2，无 `/etc/NIXOS`。对照 `c6883b8` 与本机运行的第 23 代，未更新依赖锁。用 `nix path-info -S` 统计运行闭包的 NAR 体积。

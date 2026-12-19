@@ -46,7 +46,7 @@ Nixvim 保留原有语言服务。编辑器可用的语言服务和终端中的�
 | `terminals` | Alacritty、Ghostty、Kitty、WezTerm 和对应配置 |
 | `browsers` | 实验浏览器 Servo |
 | `proxy` | 代理客户端及命令行工具，系统服务和 TUN 由宿主管理 |
-| `mnt` | 创建 Juno 挂载目录，交互式 Bash 启动时尝试 SSHFS，见[排查说明](roam.md#sshfs) |
+| `mnt` | 创建 Juno 挂载目录，交互式 Bash 启动时尝试 SSHFS。宿主需提供 FUSE，可用 `roam doctor --offline` 检查[本地条件](roam.md#sshfs) |
 
 ## 选配文件
 

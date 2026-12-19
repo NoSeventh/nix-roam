@@ -8,7 +8,7 @@
 
 **每台新机器运行一次 `bash bootstrap/bootstrap.sh`，成功后首次激活就完成了。** 无需再执行 `bash packages/roam.sh switch`。已有旧版 Linux 配置可直接看[迁移步骤](docs/bootstrap.md#旧版-linux-迁移)。
 
-准备 Bash、Git 和 curl。用日常登录账号在 Linux 家目录下操作，WSL2 也一样。脚本按本机架构选择 `x86_64-linux` 或 `aarch64-linux`。
+以下命令用 Git 克隆。已有完整仓库时可直接用 Bash 运行脚本。全新安装 Nix 还需 curl 和系统基础工具，详见[宿主要求与命令来源](docs/portability.md)。用日常登录账号在 Linux 家目录下操作，WSL2 也一样。脚本按本机架构选择 `x86_64-linux` 或 `aarch64-linux`。
 
 ```bash
 git clone https://gitee.com/qihaoxu/nix-roam.git ~/nix-roam
@@ -16,7 +16,7 @@ cd ~/nix-roam
 bash bootstrap/bootstrap.sh --check
 ```
 
-预检只读。确认 [meta.json](meta.json) 的 `username` 与 `id -un` 一致，家目录为 `/home/<用户名>`。默认账号是 `xuqihao`，换账号需修改 `username`。另请核对 [Git 身份和远程账号](home/personal.nix)，并为已有配置保留一份独立备份。
+预检只读。确认 [meta.json](meta.json) 的 `username` 与 `id -un` 一致，家目录默认为 `/home/<用户名>`。如果家目录位置不同，在同一文件显式设置 `homeDirectory`。默认账号是 `xuqihao`，换账号需修改 `username`。另请核对 [Git 身份和远程账号](home/personal.nix)，并为已有配置保留一份独立备份。
 
 ```bash
 bash bootstrap/bootstrap.sh
@@ -28,6 +28,7 @@ bash bootstrap/bootstrap.sh
 cd ~/nix-roam
 roam info
 roam status
+roam doctor --offline
 roam module list
 ```
 
@@ -41,7 +42,7 @@ bash <(curl -fsSL https://gitee.com/qihaoxu/nix-roam/raw/master/bootstrap/bootst
 
 ## 按工作场景选装
 
-基础环境包含 Bash、Git、SSH、Nixvim、Helix、Starship、Fastfetch，以及 GCC、Make、CMake、Ninja、GDB、pkg-config 和 uv。完整清单见 [CLI 软件包](packages/cli-dev.nix) 和 [工具配置](home/common.nix)。项目专用运行时和 Python 依赖留给项目。
+基础环境包含 Bash、GNU 基础工具、常用压缩工具、Git、OpenSSH、Nixvim、Helix、Starship、Fastfetch，以及 GCC、Make、CMake、Ninja、GDB、pkg-config 和 uv。完整清单见 [CLI 软件包](packages/cli-dev.nix) 和 [工具配置](home/common.nix)。项目专用运行时和 Python 依赖留给项目。
 
 `roam module list` 按用途分组。下表每行都是独立示例，按需选择。没有自动预设，WSL2 和桌面共用同一基础环境。
 
@@ -72,7 +73,7 @@ roam switch
 | 比较已构建的默认和本机运行闭包 | `roam size`、`roam size --top` |
 | 只构建本机配置 | `roam check --build` |
 | 应用配置或模块改动 | `roam switch` |
-| 对比当前世代、诊断环境 | `roam status`、`roam doctor` |
+| 对比当前世代、诊断环境 | `roam status`、`roam doctor`，跳过镜像探测用 `roam doctor --offline` |
 | 查看历史、回到上一份不同的配置 | `roam rollback --list`、`roam rollback` |
 | 预览清理旧世代 | `roam gc --dry-run` |
 | 查阅依赖、更新指定输入 | `roam flake --all`、`roam update nixpkgs nixvim` |

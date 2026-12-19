@@ -71,23 +71,39 @@ source "$REPO_ROOT/bootstrap/user.sh"
 source "$REPO_ROOT/bootstrap/nix.sh"
 
 [ -f flake.lock ] || { echo '错误：缺少 flake.lock，请检查仓库是否完整。' >&2; exit 1; }
-# 引导阶段还不能假设有 jq。先检查三个字段，再进行任何写入。
-FLAKE_USER="$(sed -n 's/.*"username": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/meta.json" | head -n 1)"
-[ -n "$FLAKE_USER" ] || { echo "错误：无法从 meta.json 解析 username（文件缺失或格式变化）。" >&2; exit 1; }
+# 预检及首次安装前无需 jq 或 Git。拿到激活产物后再用锁定的 jq 核对。
+for cmd in id sed grep df date mkdir tee cat; do
+  have "$cmd" || { echo "错误：引导需要 $cmd，请先准备基本命令。" >&2; exit 1; }
+done
+meta_field() {
+  local value
+  value="$(sed -n 's/.*"'"$1"'":[[:space:]]*"\([^"]*\)".*/\1/p' meta.json)" || return 1
+  if [ -z "$value" ] || [[ "$value" = *$'\n'* ]]; then
+    echo "错误：无法从 meta.json 提取唯一非空的 $1 字符串。" >&2
+    return 1
+  fi
+  printf '%s\n' "$value"
+}
+FLAKE_USER="$(meta_field username)"
+TRUSTED_SUBSTITUTERS="$(meta_field substituters)"
+CACHIX_PUBLIC_KEY="$(meta_field nixCommunityCachixKey)"
 CURRENT_USER="$(id -un)"
 EXPECTED_HOME="/home/$FLAKE_USER"
+if grep -q '"homeDirectory"' meta.json; then EXPECTED_HOME="$(meta_field homeDirectory)"; fi
+if ! [[ "$EXPECTED_HOME" =~ ^(/[a-zA-Z0-9_@.+-]+)+$ ]] ||
+   [[ "$EXPECTED_HOME/" = */./* || "$EXPECTED_HOME/" = */../* ]]; then
+  echo '错误：目标家目录必须是无空格的绝对目录，不能含 . 或 .. 路径段。' >&2
+  exit 1
+fi
 if [ "$CURRENT_USER" = "$FLAKE_USER" ] && [ "$HOME" != "$EXPECTED_HOME" ]; then
   echo "错误：当前 HOME 为 $HOME，flake.nix 的目标家目录为 $EXPECTED_HOME。请检查登录环境。" >&2
   exit 1
 fi
-TRUSTED_SUBSTITUTERS="$(sed -n 's/.*"substituters": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/meta.json" | head -n 1)"
-CACHIX_PUBLIC_KEY="$(sed -n 's/.*"nixCommunityCachixKey": *"\([^"]*\)".*/\1/p' "$REPO_ROOT/meta.json" | head -n 1)"
-[ -n "$TRUSTED_SUBSTITUTERS" ] && [ -n "$CACHIX_PUBLIC_KEY" ] || { echo "错误：无法从 meta.json 解析 substituters / nixCommunityCachixKey（文件缺失或格式变化）。" >&2; exit 1; }
 
-# 已装单用户 Nix 但尚未重开登录终端时，也应复用已有 profile。
-if ! have nix && [ -x "$HOME/.nix-profile/bin/nix" ]; then
-  export PATH="$HOME/.nix-profile/bin:$PATH"
-fi
+# 当前 shell 可能还没有加载用户或 daemon 的 profile。
+for nix_bin in "$HOME/.nix-profile/bin" /nix/var/nix/profiles/default/bin; do
+  if ! have nix && [ -x "$nix_bin/nix" ]; then export PATH="$nix_bin:$PATH"; fi
+done
 mode="$(detect_install_mode)"
 DOTFILES=("$HOME/.bashrc" "$HOME/.gitconfig" "$HOME/.ssh/config" "$HOME/.profile")
 if [ "$CHECK_ONLY" = true ]; then
@@ -114,17 +130,11 @@ if [ "$CHECK_ONLY" = true ]; then
     echo '错误：登录用户与 meta.json 不符。请换用户、修改 username 或在交互安装时选择建号。' >&2
     rc=1
   fi
-  if [ "$mode" = multi ] && { [ ! -d /run/systemd/system ] || ! have sudo; }; then
-    echo '错误：multi 需要 systemd 和 sudo。' >&2
-    rc=1
+  if have nix; then
+    echo '复用已有 Nix，正式安装时再验证 store 连接。'
+    if [ "$mode" = multi ] && ! have sudo; then echo '无 sudo，沿用 daemon 现有缓存信任。'; fi
   fi
-  if ! have nix; then
-    if ! have curl; then echo '错误：安装 Nix 需要 curl。' >&2; rc=1; fi
-    if [ "$mode" = single ] && [ ! -w /nix ] && ! have sudo && { ! have su || [ ! -t 0 ]; }; then
-      echo '错误：请先由管理员准备可写的 /nix，或在有提权能力的终端运行。' >&2
-      rc=1
-    fi
-  fi
+  check_install_requirements "$mode" || rc=1
   if [ "$rc" = 0 ]; then echo '本地预检通过。未检查网络、密码或实际构建。'; fi
   exit "$rc"
 fi
@@ -175,11 +185,23 @@ fi
 have home-manager || { echo "错误：home-manager 安装失败。" >&2; exit 1; }
 
 log "6/7 构建 $FLAKE_TARGET（尚未移动用户文件）"
-nix build --no-link --no-update-lock-file "$home_ref.activationPackage" || {
+activation="$(nix build --no-link --no-update-lock-file --print-out-paths "$home_ref.activationPackage")" || {
   rc=$?
   echo "构建失败，尚未备份用户文件。日志 $LOG_FILE" >&2
   exit "$rc"
 }
+
+# 使用构建结果里的工具备份和自检，避免依赖宿主 mv -nT 或固定的 /bin/bash。
+profile_bin="$activation/home-path/bin"
+for cmd in jq mv bash env; do
+  [ -x "$profile_bin/$cmd" ] || { echo "错误：构建产物缺少 $cmd。" >&2; exit 1; }
+done
+export PATH="$profile_bin:$PATH"
+jq -se --arg name "$FLAKE_USER" --arg home "$EXPECTED_HOME" --arg caches "$TRUSTED_SUBSTITUTERS" \
+  --arg key "$CACHIX_PUBLIC_KEY" '
+    length == 1 and (.[0] | .username == $name and (.homeDirectory // ("/home/" + .username)) == $home
+    and .substituters == $caches and .nixCommunityCachixKey == $key)
+  ' meta.json >/dev/null || { echo '错误：meta.json 与引导参数不一致，未移动用户配置。' >&2; exit 1; }
 
 log "7/7 备份并激活 $FLAKE_TARGET"
 moved=()
@@ -207,7 +229,7 @@ trap - EXIT HUP INT TERM
 # 干净环境起一个 bash 登录 shell 验证 nix 仍可用，防止同类回归静默通过。
 # （zsh/fish 走 rc 追加段、仅交互会话生效，非交互登录链测不了，不在本检查范围。）
 if ! env -i HOME="$HOME" USER="$(id -un)" LOGNAME="$(id -un)" TERM="${TERM:-xterm}" \
-     /bin/bash -lc 'command -v nix >/dev/null 2>&1'; then
+     "$profile_bin/bash" -lc 'command -v nix >/dev/null 2>&1'; then
   echo "错误：激活后新 bash 登录 shell 的 PATH 中找不到 nix。" >&2
   echo "      检查 home/session.nix 的 home.sessionPath 是否包含 ~/.nix-profile/bin。" >&2
   exit 1

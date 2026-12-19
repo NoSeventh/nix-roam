@@ -12,16 +12,23 @@ mkdir -p "$CLONE_DIR/bootstrap" "$bin" "$work/nix" "$HOME/.ssh"
 touch "$CLONE_DIR/flake.nix" "$CLONE_DIR/flake.lock"
 for name in bootstrap linux user nix; do
   sed -e "s|/etc/NIXOS|$work/NIXOS|g" -e "s| /nix| $work/nix|g" \
-    -e "s|^EXPECTED_HOME=.*|EXPECTED_HOME=\"$work/home\"|" \
+    -e "s|\[ -S $work/nix/|[ -f $work/nix/|g" \
     -e "s|/run/systemd/system|$work/systemd|g" -e "s|/etc/nix|$work/etc/nix|g" \
     "$repo/bootstrap/$name.sh" > "$CLONE_DIR/bootstrap/$name.sh"
 done
-cp "$repo/tests/fixtures/meta-good/meta.json" "$CLONE_DIR/meta.json"
+# The host has no jq. Only the built Home Manager profile provides it.
+jq --arg dir "$HOME" '.homeDirectory=$dir' "$repo/tests/fixtures/meta-good/meta.json" > "$CLONE_DIR/meta.json"
 for cmd in cat cp df dirname grep head ln mkdir mv sed tee; do
   ln -s "$(command -v "$cmd")" "$bin/$cmd"
 done
 ln -s "$BASH" "$bin/bash"
 ln -s "$BASH" "$bin/sh"
+ln -s "$BASH" "$bin/tar"
+profile="$work/generation/home-path/bin"
+mkdir -p "$profile"
+ln -s "$(command -v jq)" "$profile/jq"
+ln -s "$(command -v mv)" "$profile/mv"
+ln -s "$BASH" "$profile/bash"
 stub() {
   { printf '#!%s\nset -eu\n' "$BASH"; cat; } > "$1"
   chmod +x "$1"
@@ -42,7 +49,7 @@ EOF
 stub "$bin/sudo" <<'EOF'
 echo "sudo $*" >> "$TRACE"
 case "$1" in
-  -v) exit 0 ;;
+  -v) exit "${SUDO_RC:-0}" ;;
   grep|mkdir|tee|sed)
     [[ "${!#}" == "$FIXTURE/etc/nix"* ]] || exit 90
     exec "$@" ;;
@@ -53,6 +60,7 @@ stub "$bin/curl" <<'EOF'
 echo "curl $*" >> "$TRACE"
 case "$2" in
   */bootstrap/bootstrap.sh) cat "$CLONE_DIR/bootstrap/bootstrap.sh" ;;
+  */archive/master.tar.gz) echo fixture ;;
   https://nixos.org/nix/install)
     echo 'test "$1" = --no-daemon && cp "$FIXTURE/nix-stub" "$FIXTURE/bin/nix"' ;;
   *) exit 91 ;;
@@ -62,11 +70,16 @@ stub "$work/nix-stub" <<'EOF'
 echo "nix $*" >> "$TRACE"
 if [ "${ORIGINAL:-}" = yes ]; then grep -qx original "$HOME/.bashrc"; fi
 case "$1" in
+  --extra-experimental-features)
+    [[ "$*" == *"store info" || "$*" == *"store ping" ]] || exit 93
+    [ "${FAIL_AT:-}" != store ] || exit 44 ;;
   profile)
     [ "${FAIL_AT:-}" != profile ] || exit 41
     mkdir -p "$HOME/.nix-profile/bin"
     cp "$FIXTURE/hm" "$HOME/.nix-profile/bin/home-manager" ;;
-  build) [ "${FAIL_AT:-}" != build ] || exit 42 ;;
+  build)
+    [ "${FAIL_AT:-}" != build ] || exit 42
+    echo "$FIXTURE/generation" ;;
   *) exit 92 ;;
 esac
 EOF
@@ -81,8 +94,9 @@ case "${FAIL_AT:-}" in
     exit 44 ;;
 esac
 EOF
-stub "$bin/env" <<'EOF'
+stub "$profile/env" <<'EOF'
 [ "$1" = -i ]
+[[ "$*" == *"$FIXTURE/generation/home-path/bin/bash -lc "* ]]
 echo login >> "$TRACE"
 [ "${FAIL_AT:-}" != login ]
 EOF
@@ -121,6 +135,17 @@ echo '{"username":"tester"}' > "$CLONE_DIR/meta.json"
 run_case 1 "$entry"
 mv "$work/meta" "$CLONE_DIR/meta.json"
 [ ! -d "$XDG_STATE_HOME" ] && [ ! -d "$HOME/.config" ] || exit 1
+mv "$bin/tar" "$work/tar"
+run_case 1 "$entry" --check
+[[ "$output" == *tar* ]]
+mv "$work/tar" "$bin/tar"
+cp "$CLONE_DIR/meta.json" "$work/good"
+jq '.homeDirectory="/srv/../other"' "$work/good" > "$CLONE_DIR/meta.json"
+run_case 1 "$entry" --check
+jq 'del(.homeDirectory)' "$work/good" > "$CLONE_DIR/meta.json"
+run_case 1 "$entry" --check
+[[ "$output" == *"/home/tester"* ]]
+mv "$work/good" "$CLONE_DIR/meta.json"
 
 LOGIN=other run_case 1 "$entry"
 [[ "$output" == *系统已存在用户* ]]
@@ -166,11 +191,33 @@ mv "$HOME/.config/nix/nix.conf" "$work/managed"
 ln -s "$work/managed" "$HOME/.config/nix/nix.conf"
 cp "$work/managed" "$work/before"
 run_case 0 "$CLONE_DIR/bootstrap/linux.sh"
-[ "$(cat "$TRACE")" = 'nix build --no-link --no-update-lock-file path:./.#homeConfigurations.x86_64-linux.activationPackage
+[ "$(cat "$TRACE")" = 'nix --extra-experimental-features nix-command store info
+nix build --no-link --no-update-lock-file --print-out-paths path:./.#homeConfigurations.x86_64-linux.activationPackage
 hm switch -b backup --flake path:./.#x86_64-linux
 login' ]
 cmp "$work/before" "$work/managed"
 grep -q '首次激活已完成' "$XDG_STATE_HOME/nix-roam/linux-stamp.log"
+
+# Simulate a daemon socket in the copied scripts. No systemd, sudo, Git, curl,
+# host jq or host mv. An inaccessible store must not cause a reinstall.
+socket="$work/nix/var/nix/daemon-socket/socket"
+mkdir -p "$(dirname "$socket")"
+touch "$socket"
+for cmd in curl sudo mv; do mv "$bin/$cmd" "$work/$cmd"; done
+run_case 0 "$entry" --check
+[[ "$output" == *multi* ]]
+[ ! -s "$TRACE" ]
+FAIL_AT=store run_case 1 "$entry"
+[[ "$output" == *无法连接* ]]
+if grep -Eq 'build|profile|curl|sudo|hm switch' "$TRACE"; then exit 1; fi
+run_case 0 "$entry"
+[[ "$output" == *复用已有* ]]
+[ ! -d "$work/etc/nix" ]
+for cmd in curl sudo mv; do mv "$work/$cmd" "$bin/$cmd"; done
+SUDO_RC=1 run_case 0 "$entry"
+grep -Fxq 'sudo -v' "$TRACE"
+[ ! -d "$work/etc/nix" ]
+rm "$socket"
 
 # Existing user Nix wins even on a systemd host. No privilege checks in --check.
 mkdir -p "$work/systemd" "$work/nix/store"
@@ -186,10 +233,48 @@ grep -Fxq 'trusted-substituters = https://cache.example.org/store' "$work/etc/ni
 grep -q '^extra-trusted-public-keys = cache.example.org-1:' "$work/etc/nix/nix.custom.conf"
 if grep -q 'trusted-users' "$work/etc/nix/nix.custom.conf"; then exit 1; fi
 cmp "$work/before" "$work/managed"
+MODE=multi run_case 0 "$entry"
+if grep -q '^sudo ' "$TRACE"; then exit 1; fi
+
+# Preserve an existing administrator list. A repeat needs no privilege.
+custom="$work/etc/nix/nix.custom.conf"
+echo 'trusted-substituters = https://admin.example.org' > "$custom"
+MODE=multi run_case 0 "$entry"
+grep -Fxq 'trusted-substituters = https://admin.example.org' "$custom"
+grep -Fxq 'extra-trusted-substituters = https://cache.example.org/store' "$custom"
+cp "$custom" "$work/expected"
+MODE=multi run_case 0 "$entry"
+cmp "$custom" "$work/expected"
+if grep -q '^sudo ' "$TRACE"; then exit 1; fi
+
+# Existing store without a visible Nix must never be reinstalled or chowned.
+mv "$HOME/.nix-profile/bin/nix" "$work/existing-nix"
+run_case 1 "$entry" --check
+[[ "$output" == *恢复*Nix*PATH* ]]
+run_case 1 "$entry"
+[ ! -s "$TRACE" ]
+daemon_bin="$work/nix/var/nix/profiles/default/bin"
+mkdir -p "$daemon_bin"
+mv "$work/existing-nix" "$daemon_bin/nix"
+run_case 0 "$entry" --check
+[[ "$output" == *profiles/default/bin/nix* ]]
+[ ! -s "$TRACE" ]
+mv "$daemon_bin/nix" "$HOME/.nix-profile/bin/nix"
 
 # Downloaded legacy script delegates checkout detection to the new entry.
 mkdir -p "$CLONE_DIR/.git" "$work/raw"
 cp "$CLONE_DIR/bootstrap/"{bootstrap,linux}.sh "$work/raw/"
+# No Git in PATH. Simulate fetching an archive into a fresh directory.
+rm "$bin/tar"
+stub "$bin/tar" <<'EOF'
+[ "$*" = "-xz -C $CLONE_DIR --strip-components=1" ]
+read -r data
+[ "$data" = fixture ]
+cp -R "$FIXTURE/repo/bootstrap" "$FIXTURE/repo/"{meta.json,flake.nix,flake.lock} "$CLONE_DIR/"
+EOF
+CLONE_DIR="$work/archive" run_case 0 "$work/raw/bootstrap.sh"
+grep -Fq '/archive/master.tar.gz' "$TRACE"
+grep -Fxq 'hm switch -b backup --flake path:./.#x86_64-linux' "$TRACE"
 stub "$bin/git" <<'EOF'
 [ "$*" = "-C $CLONE_DIR config --get remote.origin.url" ]
 echo nixos-niri-noctalia

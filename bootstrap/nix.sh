@@ -7,10 +7,10 @@ detect_install_mode() {
     *) echo "错误：NIX_INSTALL_MODE 仅支持 multi / single / auto。" >&2; exit 1 ;;
   esac
   if [ "$mode" = auto ]; then
-    if have nix && [ -S /nix/var/nix/daemon-socket/socket ]; then
+    if [ -S /nix/var/nix/daemon-socket/socket ]; then
       mode=multi
-    elif have nix && [ -w /nix/store ]; then
-      mode=single
+    elif have nix; then
+      if [ -d /nix/store ] && [ ! -w /nix/store ]; then mode=multi; else mode=single; fi
     elif [ -d /run/systemd/system ] && have sudo; then
       mode=auto
     else
@@ -20,14 +20,50 @@ detect_install_mode() {
   printf '%s\n' "$mode"
 }
 
+# 两种安装器要求不同。已有安装只在正式引导时实际连接 store。
+check_install_requirements() {
+  local mode="$1" cmd
+  if have nix; then return 0; fi
+  if [ -d /nix/store ] || [ -S /nix/var/nix/daemon-socket/socket ]; then
+    echo '错误：发现已有 Nix store 或 daemon，但没有可执行的 nix。请先恢复 Nix 的 PATH，避免重复安装。' >&2
+    return 1
+  fi
+  for cmd in curl sh; do
+    have "$cmd" || { echo "错误：安装 Nix 需要 $cmd。" >&2; return 1; }
+  done
+  if [ "$mode" = multi ] && { [ ! -d /run/systemd/system ] || ! have sudo; }; then
+    echo '错误：全新 multi 安装需要 systemd 和 sudo。' >&2
+    return 1
+  fi
+  if [ "$mode" = single ]; then
+    have tar || { echo '错误：单用户安装器需要 tar 和 xz 解压支持。' >&2; return 1; }
+    if [ ! -w /nix ] && ! have sudo && { ! have su || [ ! -t 0 ]; }; then
+      echo '错误：请先由管理员准备可写的 /nix，或在有提权能力的终端运行。' >&2
+      return 1
+    fi
+  fi
+}
+
 confirm_install_mode() {
   local mode="$1"
-  if [ "$mode" = auto ]; then
-    if sudo -v 2>/dev/null; then mode=multi; else mode=single; fi
+  REUSE_NIX=false
+  if have nix; then
+    REUSE_NIX=true
+    # 老版本命令名为 store ping。
+    if ! nix --extra-experimental-features nix-command store info >/dev/null 2>&1 &&
+       ! nix --extra-experimental-features nix-command store ping >/dev/null; then
+      echo '错误：已有 Nix 无法连接 store。请核对安装模式或启动现有 daemon。' >&2
+      return 1
+    fi
   fi
-  if [ "$mode" = multi ] && { [ ! -d /run/systemd/system ] || ! have sudo; }; then
-    echo "错误：multi 模式需要 systemd 和 sudo，请核对已有 Nix 的安装模式。" >&2
-    exit 1
+  check_install_requirements "$mode"
+  if [ "$mode" = auto ]; then
+    if sudo -v 2>/dev/null; then
+      mode=multi
+    else
+      mode=single
+      check_install_requirements "$mode"
+    fi
   fi
   NIX_INSTALL_MODE="$mode"
   NIX_CONF="$HOME/.config/nix/nix.conf"
@@ -91,25 +127,33 @@ EOF
 }
 
 configure_cache() {
-  local NIX_CUSTOM_CONF NIX_SYSTEM_CONF
+  local NIX_CUSTOM_CONF NIX_SYSTEM_CONF trust
   log "2/7 配置国内镜像（${NIX_INSTALL_MODE}-user）"
   if [ "$NIX_INSTALL_MODE" = "multi" ]; then
     NIX_CUSTOM_CONF="/etc/nix/nix.custom.conf"
     NIX_SYSTEM_CONF="/etc/nix/nix.conf"
-    if [ -f "$NIX_CUSTOM_CONF" ] && sudo grep -q "nix-community.cachix.org" "$NIX_CUSTOM_CONF"; then
-      echo "    已配置国内镜像与社区缓存信任，跳过"
-    else
+    trust="trusted-substituters = $TRUSTED_SUBSTITUTERS"
+    if grep -Fqx -e "$trust" -e "extra-$trust" "$NIX_CUSTOM_CONF" 2>/dev/null &&
+       grep -Fqx "extra-trusted-public-keys = $CACHIX_PUBLIC_KEY" "$NIX_CUSTOM_CONF" 2>/dev/null &&
+       grep -Eq '^!include[[:space:]]+(nix\.custom\.conf|/etc/nix/nix\.custom\.conf)$' "$NIX_SYSTEM_CONF" 2>/dev/null; then
+      echo '    daemon 已配置镜像与公钥，跳过'
+      return 0
+    fi
+    if [ "$REUSE_NIX" = true ] && { ! have sudo || ! sudo -v 2>/dev/null; }; then
+      echo '    无 sudo 权限，复用已有 daemon 的信任设置。自定义镜像可能被忽略，请联系管理员核对。' >&2
+      return 0
+    fi
+    if ! sudo grep -Fqx -e "$trust" -e "extra-$trust" "$NIX_CUSTOM_CONF" 2>/dev/null; then
       sudo mkdir -p /etc/nix
-      if [ -f "$NIX_CUSTOM_CONF" ] && sudo grep -q '^trusted-substituters' "$NIX_CUSTOM_CONF"; then
-        sudo sed -i "s|^trusted-substituters = .*|trusted-substituters = $TRUSTED_SUBSTITUTERS|" "$NIX_CUSTOM_CONF"
-      else
-        printf 'trusted-substituters = %s\n' "$TRUSTED_SUBSTITUTERS" | sudo tee -a "$NIX_CUSTOM_CONF" > /dev/null
+      # 保留管理员的列表。已有设置时用 Nix 的 extra- 语法追加。
+      if sudo grep -Eq '^[[:space:]]*(extra-)?trusted-substituters[[:space:]]*=' "$NIX_SYSTEM_CONF" "$NIX_CUSTOM_CONF" 2>/dev/null; then
+        trust="extra-$trust"
       fi
-      # extra- 前缀 = 追加，保证内置的 cache.nixos.org-1 与安装器写入的其他 key 不被顶掉
-      if ! sudo grep -q "nix-community.cachix.org-1" "$NIX_CUSTOM_CONF"; then
-        printf 'extra-trusted-public-keys = %s\n' "$CACHIX_PUBLIC_KEY" | sudo tee -a "$NIX_CUSTOM_CONF" > /dev/null
-      fi
+      printf '\n%s\n' "$trust" | sudo tee -a "$NIX_CUSTOM_CONF" > /dev/null
       echo "    已写入 $NIX_CUSTOM_CONF"
+    fi
+    if ! sudo grep -Fq "$CACHIX_PUBLIC_KEY" "$NIX_CUSTOM_CONF"; then
+      printf 'extra-trusted-public-keys = %s\n' "$CACHIX_PUBLIC_KEY" | sudo tee -a "$NIX_CUSTOM_CONF" > /dev/null
     fi
     if [ ! -f "$NIX_SYSTEM_CONF" ] || ! sudo grep -Eq '^!include[[:space:]]+(nix\.custom\.conf|/etc/nix/nix\.custom\.conf)$' "$NIX_SYSTEM_CONF"; then
       printf '\n!include nix.custom.conf\n' | sudo tee -a "$NIX_SYSTEM_CONF" > /dev/null
@@ -127,7 +171,7 @@ configure_cache() {
         echo "    已写入用户级 substituters（$NIX_CONF）"
       fi
       # 单用户无 daemon，公钥写在用户级 nix.conf 里直接生效（不会触发受限设置警告）
-      if ! grep -q "nix-community.cachix.org-1" "$NIX_CONF" 2>/dev/null; then
+      if ! grep -Fq "$CACHIX_PUBLIC_KEY" "$NIX_CONF" 2>/dev/null; then
         echo "extra-trusted-public-keys = $CACHIX_PUBLIC_KEY" >> "$NIX_CONF"
         echo "    已写入社区缓存公钥（$NIX_CONF）"
       fi

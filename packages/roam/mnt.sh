@@ -9,7 +9,7 @@ mnt_usage() {
   status              查看挂载状态（默认）
   -h, --help          显示本帮助
 
-当前后端由 mnt 模块提供；SSHFS 与 FUSE 工具须在 PATH 中。
+profile 提供 SSHFS 和挂载查询工具。宿主提供 FUSE 设备及 fusermount3 或 fusermount。
 EOF
 }
 
@@ -18,8 +18,11 @@ mnt_remote="${ROAM_MNT_REMOTE:-xuqihao@lxlogin.ihep.ac.cn:/}"
 mnt_state_dir="${ROAM_MNT_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam}"
 
 mnt_require() {
-  command -v "$1" >/dev/null 2>&1 \
-    || die "mnt 需要 $1（请先启用 mnt 模块并执行 roam switch）"
+  command -v "$1" >/dev/null 2>&1 && return 0
+  case "$1" in
+    fusermount) die "mnt 卸载需要宿主的 fusermount3 或 fusermount" ;;
+    *) die "mnt 需要 $1，请检查 PATH 并执行 roam switch 更新用户环境" ;;
+  esac
 }
 
 mnt_is_mounted() {

@@ -3,6 +3,28 @@
 { pkgs, pkgs-stable, ... }:
 
 with pkgs; [
+  # 用户空间基础命令。只暴露挂载探测与锁工具，su、mount 等仍由宿主提供。
+  pkgs-stable.coreutils
+  pkgs-stable.findutils
+  pkgs-stable.gnugrep
+  pkgs-stable.gnused
+  pkgs-stable.gawk
+  pkgs-stable.diffutils
+  pkgs-stable.gnutar
+  pkgs-stable.gzip
+  pkgs-stable.xz
+  pkgs-stable.unzip
+  pkgs-stable.zip
+  pkgs-stable.openssh
+  (pkgs-stable.runCommand "roam-mount-tools" { } ''
+    mkdir -p "$out/bin"
+    for cmd in findmnt flock mountpoint; do
+      src="${lib.getBin pkgs-stable.util-linux}/bin/$cmd"
+      test -x "$src"
+      ln -s "$src" "$out/bin/$cmd"
+    done
+  '')
+
   # --- 现代基础 CLI ---
   pkgs-stable.ripgrep
   pkgs-stable.fd

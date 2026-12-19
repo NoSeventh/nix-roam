@@ -21,6 +21,7 @@ ls -lt "${XDG_STATE_HOME:-$HOME/.local/state}"/nix-roam/linux-*.log
 | 登录用户不符 | 对比 `id -un`、`echo "$HOME"` 和 [meta.json](../meta.json)。在目标用户的登录环境运行，避免给整条命令加 sudo。 |
 | 已有同名目录 | 检查 `~/nix-roam`。已有完整源码时从目录内重试，或换一个空闲的 `CLONE_DIR`。 |
 | WSL1 被拒绝 | Windows 侧用 `wsl -l -v` 确认版本，转换为 WSL2 后再试。 |
+| 检测到已有 store 或无法连接 | 检查 `command -v nix` 和 `nix --extra-experimental-features nix-command store info`。请恢复已有安装或联系管理员启动 daemon，保留 store 属主。见[宿主要求](portability.md)。 |
 | 第 1 步提示没有 systemd、sudo 或 `/nix` 写权限 | 检查[安装模式](bootstrap.md#安装模式)。已有 Nix 时先重开登录终端确认 `command -v nix`，再决定是否需要安装器。 |
 | 选配丢失或出现未知模块 | 用 `roam module list` 核对当前检出和架构。检查 `local.<架构>.json` 的 `host` 和完整 `modules` 数组。普通 `.#` 求值看不到 Git 忽略的文件，本机选配使用 `path:./.`。 |
 

@@ -45,7 +45,16 @@
     , ...
     }@inputs:
     let
-      username = (builtins.fromJSON (builtins.readFile ./meta.json)).username;
+      meta = builtins.fromJSON (builtins.readFile ./meta.json);
+      inherit (meta) username;
+      homeDirectory =
+        let
+          path = meta.homeDirectory or "/home/${username}";
+        in
+        if builtins.match "(/[a-zA-Z0-9_@.+-]+)+" path != null
+          && builtins.all (part: part != "." && part != "..") (nixpkgs.lib.splitString "/" path)
+        then path
+        else throw "meta.json homeDirectory 必须是无空格的绝对家目录";
 
       # Keep existing Home Manager defaults independent of the channel version.
       stateVersion = "26.11";
@@ -77,8 +86,7 @@
             ./home/default.nix
             {
               home = {
-                inherit username stateVersion;
-                homeDirectory = "/home/${username}";
+                inherit username stateVersion homeDirectory;
               };
             }
           ];

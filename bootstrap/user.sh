@@ -77,7 +77,7 @@ configure_wsl_user() {
 prepare_user() {
   local platform="$1"
   shift
-  local IS_ROOT PRIV_OK GUARD_ANSWER SUDO NEW_HOME NEW_REPO RERUN RERUN_CMD
+  local login_bash IS_ROOT PRIV_OK GUARD_ANSWER SUDO NEW_HOME NEW_REPO RERUN RERUN_CMD
   if [ "$CURRENT_USER" = "$FLAKE_USER" ]; then return 0; fi
   if id "$FLAKE_USER" >/dev/null 2>&1; then
     echo "错误：当前用户 ${CURRENT_USER} 与 meta.json 定义的 username ${FLAKE_USER} 不一致，且系统已存在用户 ${FLAKE_USER}（不改动既有账号）。" >&2
@@ -108,7 +108,9 @@ prepare_user() {
   # root 直跑不加 sudo 前缀；非 root 借当前会话的 sudo 提权
   if [ "$IS_ROOT" -eq 1 ]; then SUDO=""; else SUDO="sudo"; fi
   echo "    创建用户 ${FLAKE_USER}（useradd -m，shell 用 bash）"
-  $SUDO useradd -m -s "$(command -v bash)" "$FLAKE_USER" || { echo "错误：useradd ${FLAKE_USER} 失败。" >&2; exit 1; }
+  login_bash=/bin/bash
+  if [ ! -x "$login_bash" ]; then login_bash="$(type -P bash)"; fi
+  $SUDO useradd -m -d "$EXPECTED_HOME" -s "$login_bash" "$FLAKE_USER" || { echo "错误：useradd ${FLAKE_USER} 失败。" >&2; exit 1; }
   # 提权组：Debian 系 sudo 组 / RHEL 系 wheel，都尝试（不存在的组跳过）；
   # 连 sudo 二进制都没有的机器上加组无意义，跳过并说明（届时走单用户安装）
   if have sudo; then
@@ -126,8 +128,7 @@ prepare_user() {
       && echo "    已预创建 /nix 并属 ${FLAKE_USER}（单用户安装前提）"
   fi
   # 仓库复制到新用户家目录（归其所有，日后可 git pull）；失败则退回当前副本（只读使用）
-  NEW_HOME="$(getent passwd "$FLAKE_USER" 2>/dev/null | cut -d: -f6)"
-  [ -n "$NEW_HOME" ] || NEW_HOME="/home/$FLAKE_USER"
+  NEW_HOME="$EXPECTED_HOME"
   NEW_REPO=""
   if [ "$IS_ROOT" -eq 1 ]; then
     if cp -a "$REPO_ROOT" "$NEW_HOME/nix-roam" 2>/dev/null && chown -R "$FLAKE_USER:" "$NEW_HOME/nix-roam" 2>/dev/null; then

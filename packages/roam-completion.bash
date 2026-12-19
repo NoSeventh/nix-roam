@@ -40,7 +40,10 @@ _roam()
         list="switch status doctor rollback gc size check update flake module mnt info help -h --help"
     else
         case "$sub" in
-            switch | status | doctor | info | help)
+            doctor)
+                list="--offline"
+                ;;
+            switch | status | info | help)
                 # 无自有补全（switch 透传 nh，不猜第三方旗标）
                 return 0
                 ;;

@@ -35,6 +35,7 @@ expect_eq 'load_hm_generations：无世代/无 current 标记 → rc1' "$out" 'r
 # Check drift against a fixture outside the checkout, without activating anything.
 drift_stub() (
   PATH="$STUBBIN:$PATH"
+  export XDG_STATE_HOME="$WORK/state"
   export HM_STUB_FILE="$FIX/hm-generations.txt"
   standalone_target() { printf '%s' x86_64-linux; }
   nix() {
@@ -65,16 +66,18 @@ diagnostic() (
   standalone_target() { printf '%s' x86_64-linux; }
   id() { echo tester; }
   df() { printf 'fixture 50000000 0 50000000 0%% /nix\n'; }
-  curl() { echo 200; }
+  doctor_profile() { :; }
+  curl() { touch "$WORK/probed"; echo 200; }
   home-manager() {
     echo "$*" >> "$WORK/calls"
     cat "$generations"
   }
   nix() {
+    if [[ "$*" == *--offline* ]]; then touch "$WORK/offline"; fi
     echo nix >> "$WORK/calls"
     printf '%s' "$expected_path"
   }
-  "$1"
+  "$@"
 )
 generations="$FIX/hm-generations.txt"
 expected_path=/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-home-manager-generation
@@ -89,6 +92,20 @@ expected_path=/nix/store/other-home-manager-generation
 out="$(diagnostic cmd_doctor)"; rc=$?
 expect_rc 'doctor 仅提醒时成功' 0 "$rc"
 expect_sub 'doctor 报告漂移' "$out" '1 项提醒'
+rm "$WORK/probed" || exit 1
+out="$(diagnostic cmd_doctor --offline)" || exit 1
+expect_sub "doctor 离线模式" "$out" "跳过镜像探测"
+[ ! -e "$WORK/probed" ] && [ -f "$WORK/offline" ] || exit 1
+mkdir -p "$WORK/state/home-manager/gcroots" "$WORK/previous"
+link="$WORK/state/home-manager/gcroots/current-home"
+ln -s "$WORK/previous" "$link"
+expected_path=/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-home-manager-generation
+out="$(diagnostic cmd_status)"
+expect_sub 'status 使用实际激活记录' "$out" 'previous'
+out="$(diagnostic cmd_doctor --offline)"; rc=$?
+expect_rc 'doctor 拒绝把未激活世代当作当前环境' 1 "$rc"
+expect_sub 'doctor 提示激活记录不一致' "$out" '激活记录不一致'
+rm "$link"
 generations=/dev/null
 out="$(diagnostic cmd_doctor)"; rc=$?
 expect_rc 'doctor 拒绝空世代' 1 "$rc"

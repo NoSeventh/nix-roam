@@ -17,8 +17,9 @@ nh home switch --diff always --configuration x86_64-linux path:./.
 `--configuration` 显式指定输出，`path:./.` 保留 [本地选配](modules.md)。若缺少 nh，可先用 `home-manager switch --flake path:./.#x86_64-linux`。`switch` 的额外参数传给 nh。
 
 - `roam check` 默认求值本机输出。`roam check x86_64-linux aarch64-linux` 并行求值、按输入顺序报告，全部完成后返回汇总状态。`--build` 串行执行 `nix build --no-link`，跨架构构建需要对应的构建环境。
-- `roam status` 将检出求值所得的激活路径与 `home-manager generations` 的当前及历史路径比较。检出匹配历史世代时，可能做过回滚或回退过代码。
-- `roam doctor` 额外检查用户名、磁盘空间、世代数量和镜像响应。检查失败时返回非零，提醒本身不导致失败。
+- `roam status` 将检出求值所得的激活路径与 `home-manager generations` 的当前及历史路径比较。检出匹配历史世代时，可能做过回滚或回退过代码。若 Home Manager 已登记新世代，但 `$XDG_STATE_HOME/home-manager/gcroots/current-home`（默认在 `~/.local/state` 下） 仍指向上一代，会报告激活记录不一致。此时 `doctor` 返回失败，请核对上次切换日志，按需完成[旧版迁移](bootstrap.md#旧版-linux-迁移)再切换。
+- `roam doctor` 额外检查[命令来源](portability.md#命令由谁提供)、用户名、磁盘空间、世代数量和镜像响应。找不到必需命令会失败，用户或项目覆盖命令只提醒。检查失败时返回非零。
+- `roam doctor --offline` 跳过镜像探测，漂移比较使用 `nix eval --offline`。本机需已有锁定的 flake 输入，否则求值可能失败。
 - `roam flake --all` 在本地读锁文件。`roam update` 调用 `nix flake update` 并显示差异。可点名多个输入，交互回车、非交互 EOF 和 `--all` 都会选择全部输入。更新后单独验证、提交和切换。
 
 默认日志目录为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`，切换、体检、回滚和挂载操作各自记录日志。
@@ -45,7 +46,9 @@ roam size --top
 
 ### mnt Linux 自动挂载故障与排查
 
-启用 `mnt` 后，激活会创建 `~/mnt/juno`，交互式 Bash 启动时尝试 `roam mnt start`。CLI 基础环境已包含 SSHFS，宿主需提供可用的 FUSE、fusermount、findmnt 和 flock。WSL2 也使用直接挂载，无需 systemd。
+启用 `mnt` 后，激活会创建 `~/mnt/juno`，交互式 Bash 启动时尝试 `roam mnt start`。CLI 提供 SSHFS、OpenSSH、findmnt、flock 和 mountpoint。宿主负责 FUSE 和 fusermount3 或 fusermount。WSL2 也使用直接挂载，无需 systemd。
+
+本机选配含 `mnt` 时，`roam doctor` 会检查工具、`/dev/fuse` 读写权限、卸载命令，以及用户 `~/.ssh/known_hosts` 中是否有目标主机。它只用 `ssh-keygen -F` 查本地记录，不连接远端，不访问挂载目录。自定义主机别名、端口、系统主机表或其他密钥文件可能触发提醒。此检查不能确认密钥认证或实际挂载权限。
 
 新机器先用 `ssh xuqihao@lxlogin.ihep.ac.cn` 核对主机指纹并配置公钥认证。若私钥加密，确保当前会话可访问已解锁的 ssh-agent。排查时可运行：
 

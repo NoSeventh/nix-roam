@@ -49,6 +49,8 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   commented noctalia/dms/quickshell/zen-browser inputs disabled.
 - `home/default.nix` explicitly imports CLI, cache and selected Home Manager
   modules. Keep PATH and guarded shell loaders in `home/session.nix`.
+  In Bash, preserve project prefixes, then put personal bins and the user
+  profile before standard host directories via `home/session-path.bash`.
   Do not scan directories to load modules. Keep `~/.nix-profile/bin`
   in PATH and retain the guarded zsh/fish session loaders without taking over
   native rc files or creating rc files for unused shells.
@@ -64,6 +66,10 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   opt-in only. Do not infer selections from WSL, desktop or prior projects.
   User binaries may be absent from
   sudo's secure_path.
+- Keep GNU userland and OpenSSH in the base. Expose only findmnt, flock and
+  mountpoint from util-linux. The host supplies FUSE and its privileged
+  helpers. See [portability](docs/portability.md). Keep `roam doctor --offline`
+  free of mirror probes. Only check local SSHFS prerequisites when mnt is selected.
 - `home/nixvim.nix` explicitly imports `home/nixvim/`. Preserve option, keymap,
   plugin and extra Lua ordering when moving configuration.
 - `modules/registry.json` v2 defines unique names and descriptions. The optional
@@ -85,7 +91,8 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
 ## Bootstrap and secrets
 
 - `meta.json` single-sources username, substituters and the Cachix key. Abort
-  on extraction failure. Git identity and remote SSH settings are independent
+  on extraction failure. Optional homeDirectory defaults to `/home/<username>`
+  in bootstrap and the flake. Git identity and remote SSH settings are independent
   personal settings. Never use CERNET/MirrorZ index sites as substituters or
   dead Git mirrors as input sources. See [docs/mirrors.md](docs/mirrors.md).
 - `home/nix-cn.nix` sets `nix.package = pkgs.nix`. Apply `mkForce` to individual
@@ -93,6 +100,9 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   bootstrap sets trusted-substituters and extra-trusted-public-keys in included
   `/etc/nix/nix.custom.conf`. Do not grant blanket trusted-users. Use single-user
   nix.conf for single-user trust. Keep restricted keys out of common HM settings.
+- Local bootstrap needs no Git, Python or jq before Nix. Reuse a working
+  daemon without requiring systemd or sudo. Keep existing administrator
+  cache lists. Use the built profile for JSON verification and GNU mv.
 - Keep logging under the state directory and preserve backup and symlink guards.
   Install a missing Home Manager CLI from the locked home configuration.
   Build the activation package before moving dotfiles. On failure only restore
@@ -124,7 +134,8 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   roam-unit-tests, including every command library file.
 - CI evaluates both default Linux outputs and builds x86_64. The separate
   `bash tests/linux-matrix.sh --build` integration test uses an isolated Git
-  HEAD snapshot, checks negative selections and each module, and builds the
+  HEAD snapshot, tests the default profile in isolation via `tests/profile-tools.sh`,
+  checks negative selections and each module, and builds the
   full x86_64 combination.
 - The opt-in pre-push hook concurrently evaluates the two default Linux outputs
   of each required commit from stdin. Pin git+file to the supplied SHA, peel

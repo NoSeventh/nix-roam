@@ -40,11 +40,22 @@ compute_drift() {
   DRIFT_CURRENT=''
   DRIFT_VERDICT=''
   DRIFT_DETAIL=''
-  local j seen_hist=false attr
+  local j seen_hist=false attr active_link active
   attr="$(host_attr)" || return 1
-  DRIFT_EXPECTED="$(nix eval --raw "path:./.#$attr.outPath")" || return 1
+  DRIFT_EXPECTED="$(nix eval "$@" --raw "path:./.#$attr.outPath")" || return 1
   DRIFT_CURRENT="${GEN_PATHS[$GEN_CURRENT]}"
   DRIFT_DETAIL="世代 id ${GEN_IDS[$GEN_CURRENT]}（${GEN_DATES[$GEN_CURRENT]}）"
+  # HM CLI 可先登记世代，再运行激活脚本。迁移检查失败时，登记与实际激活会分离。
+  active_link="${XDG_STATE_HOME:-$HOME/.local/state}/home-manager/gcroots/current-home"
+  if [ -L "$active_link" ]; then
+    active="$(readlink -f "$active_link")" || return 1
+    if [ "$active" != "$DRIFT_CURRENT" ]; then
+      DRIFT_CURRENT="$active"
+      DRIFT_DETAIL="与登记的 $DRIFT_DETAIL 不同"
+      DRIFT_VERDICT='激活记录不一致，请检查上次切换的日志和迁移提示'
+      return 0
+    fi
+  fi
   # 注意：rollback 的 activate 会把旧内容登记为新世代号，因此「检出是否激活过」
   # 要看它是否等于任一世代路径，而不是只比最新一条。
   j=0
