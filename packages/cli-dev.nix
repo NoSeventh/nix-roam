@@ -1,5 +1,5 @@
 # 只放"无需 HM 托管 dotfile 的纯命令行工具"。
-# 需要 dotfile 配置的（git/bash/starship/helix/ssh/nixvim/fastfetch）见 home/common.nix。
+# 需要 dotfile 配置的见 home/default.nix 显式导入的模块。
 { pkgs, pkgs-stable, ... }:
 
 with pkgs; [

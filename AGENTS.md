@@ -48,11 +48,13 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   Use only approved exact versions in `permittedInsecurePackages`. Keep the
   commented noctalia/dms/quickshell/zen-browser inputs disabled.
 - `home/default.nix` explicitly imports CLI, cache and selected Home Manager
-  modules. Do not scan directories to load modules. Keep `~/.nix-profile/bin`
+  modules. Keep PATH and guarded shell loaders in `home/session.nix`.
+  Do not scan directories to load modules. Keep `~/.nix-profile/bin`
   in PATH and retain the guarded zsh/fish session loaders without taking over
   native rc files or creating rc files for unused shells.
 - `packages/cli-dev.nix` is the pure CLI package list. Configured CLI tools
-  and operational aliases belong in `home/common.nix`. Keep the baseline free
+  and operational aliases belong in `home/common.nix`. Import public Git and
+  remote account settings from `home/personal.nix`. Keep the baseline free
   of desktop configuration. Do not duplicate packages, add clang beside gcc,
   or add bare Neovim beside Nixvim. Keep one Python environment where managed.
   Leave application-internal interpreters intact. Projects own their runtimes.

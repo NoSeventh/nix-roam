@@ -13,7 +13,7 @@
 
 ### 用户和仓库
 
-建议以 `meta.json` 中的账号登录，家目录为 `/home/<用户名>`。使用自己的账号时先修改 `username`，再核对 [Git、SSH 和别名](../home/common.nix)及[挂载账号](../packages/roam/mnt.sh)。这些个人设置独立于 `username`。
+建议以 `meta.json` 中的账号登录，家目录为 `/home/<用户名>`。使用自己的账号时先修改 `username`，再核对 [Git、SSH 和 Axon 账号](../home/personal.nix)、[操作别名](../home/common.nix)及[挂载账号](../packages/roam/mnt.sh)。这些个人设置独立于 `username`。
 
 若目标账号已存在，请切换到它再运行。目标账号不存在时，正式安装可在 root 或能用 sudo 的交互终端询问是否建号、设密码、复制仓库并切换用户。WSL2 可另外选择合并 `/etc/wsl.conf` 的 `[user]` 默认用户，已有文件会备份。在 Windows 侧执行 `wsl --shutdown` 后重开生效。
 
@@ -35,7 +35,7 @@
 1. 安装缺少的 Nix。
 2. 从 `meta.json` 配置[国内镜像与社区缓存](mirrors.md)。
 3. 可选输入 GitHub token。输入不回显，写入仓库外的 `~/.config/nix/github-access-tokens.conf`，权限为 `0600`。空输入或非交互运行会保留已有设置。
-4. 启用 flakes。遇到已托管的 `nix.conf` 符号链接时跳过追加。激活后的设置及可选 `!include` 由 [nix-cn.nix](../home/nix-cn.nix) 和 [default.nix](../home/default.nix) 管理。
+4. 启用 flakes。遇到已托管的 `nix.conf` 符号链接时跳过追加。激活后的设置及可选 `!include` 由 [nix-cn.nix](../home/nix-cn.nix) 管理。
 5. 缺少 `home-manager` 命令时，用 `nix profile add` 安装本仓库锁定的 `homeConfigurations.<架构>.config.programs.home-manager.package`。已有命令会复用。
 6. 用 `nix build --no-link` 构建本机 `activationPackage`。第 5、6 步都禁止更新锁文件。此时尚未移动下列四个用户文件。
 7. 备份普通文件后执行 `home-manager switch -b backup --flake path:./.#<架构>`。最后在干净的 Bash 登录环境中检查 `nix` 是否可用。
@@ -48,7 +48,7 @@
 
 ### 激活后
 
-重开终端或执行 `exec bash -l`。Home Manager 管理 Bash，并通过 `home.sessionPath` 保留 `~/.nix-profile/bin`。登录 shell 匹配或已有对应 rc 文件时，才会为 zsh、fish 追加会话加载段。请重开交互终端。fish 无 bass 时只加载 profile 路径。
+重开终端或执行 `exec bash -l`。Home Manager 管理 Bash，并通过 [session.nix](../home/session.nix) 的 `home.sessionPath` 保留 `~/.nix-profile/bin`。登录 shell 匹配或已有对应 rc 文件时，才会为 zsh、fish 追加会话加载段。请重开交互终端。fish 无 bass 时只加载 profile 路径。
 
 日常使用 [roam](roam.md)。若只需手动切换且已装好 Home Manager，在仓库根运行 `home-manager switch --flake path:./.#x86_64-linux`，ARM64 换成 `aarch64-linux`。
 

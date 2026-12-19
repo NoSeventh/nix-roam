@@ -432,7 +432,7 @@ fi
 # ---------------------------------------------------------------------------
 # 3/7 配置 GitHub token（可选）
 #     token 只写入仓库外的 0600 文件，nix.conf 仅 include 该文件。
-#     用户 nix.conf 若已是 HM 托管 symlink 则跳过追加（home/default.nix 的 nix.extraOptions 携带该 include）。
+#     用户 nix.conf 若已是 HM 托管 symlink 则跳过追加（home/nix-cn.nix 的 nix.extraOptions 携带该 include）。
 # ---------------------------------------------------------------------------
 log "3/7 配置 GitHub token（缓解 API 限流）"
 mkdir -p "$(dirname "$NIX_CONF")"
@@ -538,13 +538,13 @@ home-manager switch -b backup --flake "path:./.#${FLAKE_TARGET}"
 trap - EXIT HUP INT TERM
 
 # 激活后自检（fail-loud）：HM 接管 bash 登录链后，单用户安装在用户 dotfile 里写下的
-# PATH 钩子会随之失效 —— default.nix 的 home.sessionPath 负责补上；此处用
+# PATH 钩子会随之失效 —— session.nix 的 home.sessionPath 负责补上；此处用
 # 干净环境起一个 bash 登录 shell 验证 nix 仍可用，防止同类回归静默通过。
 # （zsh/fish 走 rc 追加段、仅交互会话生效，非交互登录链测不了，不在本检查范围。）
 if ! env -i HOME="$HOME" USER="$(id -un)" LOGNAME="$(id -un)" TERM="${TERM:-xterm}" \
      /bin/bash -lc 'command -v nix >/dev/null 2>&1'; then
   echo "错误：激活后新 bash 登录 shell 的 PATH 中找不到 nix。" >&2
-  echo "      检查 home/default.nix 的 home.sessionPath 是否包含 ~/.nix-profile/bin。" >&2
+  echo "      检查 home/session.nix 的 home.sessionPath 是否包含 ~/.nix-profile/bin。" >&2
   exit 1
 fi
 echo "    自检通过：干净 bash 登录 shell 中 nix 可用（PATH 钩子在 HM 接管 dotfile 后仍有效）"

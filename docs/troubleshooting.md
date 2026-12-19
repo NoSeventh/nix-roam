@@ -33,7 +33,7 @@ nix build --no-link --no-update-lock-file path:./.#homeConfigurations.x86_64-lin
 ## 第 7 步失败
 
 1. 查看日志中的 `已恢复`、`未覆盖` 和 Home Manager 报出的具体路径。用 `ls -la` 核对该路径、`.bak-时间戳` 和 `.backup`。已有的 `.backup` 可能阻止新一次备份，确认内容后将旧备份另存再重试。
-2. 若原位置有新文件或符号链接，保留两份并手动比较。不要向指向 Nix store 的链接直接写入。SSH 主机条目可合并到 [programs.ssh](../home/common.nix)，私钥留在仓库外。
+2. 若原位置有新文件或符号链接，保留两份并手动比较。不要向指向 Nix store 的链接直接写入。SSH 主机条目可合并到 [programs.ssh](../home/common.nix)，Juno 账号可在 [personal.nix](../home/personal.nix) 修改，私钥留在仓库外。
 3. 用 `home-manager generations` 确认是否已有新世代。尚未完成首次激活时，在处理冲突后重跑 `bash bootstrap/bootstrap.sh`。已有可用的旧世代时，可用 [roam rollback --list](roam.md#世代管理) 查看回滚选项。排障期间先保留旧世代。
 
 ## 激活成功后找不到命令
