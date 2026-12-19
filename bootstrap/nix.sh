@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# 仅定义函数。预检只调用 detect_install_mode，不验证 sudo 或运行安装器。
+detect_install_mode() {
+  local mode="${NIX_INSTALL_MODE:-auto}"
+  case "$mode" in
+    auto|multi|single) ;;
+    *) echo "错误：NIX_INSTALL_MODE 仅支持 multi / single / auto。" >&2; exit 1 ;;
+  esac
+  if [ "$mode" = auto ]; then
+    if have nix && [ -S /nix/var/nix/daemon-socket/socket ]; then
+      mode=multi
+    elif have nix && [ -w /nix/store ]; then
+      mode=single
+    elif [ -d /run/systemd/system ] && have sudo; then
+      mode=auto
+    else
+      mode=single
+    fi
+  fi
+  printf '%s\n' "$mode"
+}
+
+confirm_install_mode() {
+  local mode="$1"
+  if [ "$mode" = auto ]; then
+    if sudo -v 2>/dev/null; then mode=multi; else mode=single; fi
+  fi
+  if [ "$mode" = multi ] && { [ ! -d /run/systemd/system ] || ! have sudo; }; then
+    echo "错误：multi 模式需要 systemd 和 sudo，请核对已有 Nix 的安装模式。" >&2
+    exit 1
+  fi
+  NIX_INSTALL_MODE="$mode"
+  NIX_CONF="$HOME/.config/nix/nix.conf"
+  GITHUB_TOKEN_CONF="$HOME/.config/nix/github-access-tokens.conf"
+  log "目标 $FLAKE_TARGET，安装模式 $NIX_INSTALL_MODE"
+}
+
+# 单用户安装器与后续构建共用 meta.json 的镜像和公钥。
+single_user_cache() {
+  export NIX_CONFIG="substituters = $TRUSTED_SUBSTITUTERS
+extra-trusted-public-keys = $CACHIX_PUBLIC_KEY
+connect-timeout = 5"
+}
+
+install_nix() {
+  local f
+  log "1/7 安装 Nix（${NIX_INSTALL_MODE}-user）"
+  if have nix; then
+    echo "    nix 已安装，跳过"
+  else
+    if [ "$NIX_INSTALL_MODE" = "single" ]; then
+      if [ -d /nix ] && [ ! -w /nix ]; then
+        echo "    /nix 已存在但当前用户不可写，尝试以 root 修正属主（sudo，无则 su 输 root 密码）…"
+        if ! run_as_root chown "$(id -un)" /nix || [ ! -w /nix ]; then
+          echo "错误：/nix 属主修正失败。请以 root 执行 chown $(id -un) /nix（WSL 可从 Windows 侧 wsl -d <发行版> -u root 进入）后重试。" >&2
+          exit 1
+        fi
+      fi
+      if [ ! -d /nix ]; then
+        # 一次性 root 步骤统一走提权前端：sudo 可用与否不再改变流程（原先交给官方
+        # 安装器内部 sudo），无 sudo 机器经交互 su 完成，不再要求管理员介入
+        if run_as_root sh -c "mkdir -m 0755 /nix && chown $(id -un) /nix" && [ -w /nix ]; then
+          echo "    已创建 /nix 并属当前用户（一次性 root 步骤，此后全程无需 root）"
+        else
+          cat >&2 <<EOF
+错误：无法创建 /nix（Nix store 前缀硬编码为 /nix；无 sudo，且 su 不可用 / 非交互终端 / 密码验证未通过）。
+请以 root 执行（WSL 可从 Windows 侧 wsl -d <发行版> -u root 进入）：
+    mkdir -m 0755 /nix && chown $(id -un) /nix
+之后重新运行本脚本（此后全程无需 root）。若本机有 sudo，可去掉 NIX_INSTALL_MODE=single 走多用户安装。
+EOF
+          exit 1
+        fi
+      fi
+      single_user_cache
+      curl -fsSL https://nixos.org/nix/install | sh -s -- --no-daemon
+      # 单用户安装后加载 nix 环境
+      # shellcheck disable=SC1091  # 运行时才存在的已知 nix profile 路径，静态检查无法跟随
+      [ -f "$HOME/.nix-profile/etc/profile.d/nix.sh" ] && . "$HOME/.nix-profile/etc/profile.d/nix.sh"
+    else
+      curl -fsSL https://install.determinate.systems/nix | sh -s -- install
+      # 加载 nix 环境变量（多用户优先，单用户兜底）
+      for f in \
+        /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh \
+        "$HOME/.nix-profile/etc/profile.d/nix.sh"; do
+        # shellcheck disable=SC1090  # 动态加载已知 nix profile 路径
+        [ -f "$f" ] && . "$f" && break
+      done
+    fi
+  fi
+  have nix || { echo "错误：nix 仍不可用。请打开新 shell 让 nix 进 PATH 后重试。" >&2; exit 1; }
+}
+
+configure_cache() {
+  local NIX_CUSTOM_CONF NIX_SYSTEM_CONF
+  log "2/7 配置国内镜像（${NIX_INSTALL_MODE}-user）"
+  if [ "$NIX_INSTALL_MODE" = "multi" ]; then
+    NIX_CUSTOM_CONF="/etc/nix/nix.custom.conf"
+    NIX_SYSTEM_CONF="/etc/nix/nix.conf"
+    if [ -f "$NIX_CUSTOM_CONF" ] && sudo grep -q "nix-community.cachix.org" "$NIX_CUSTOM_CONF"; then
+      echo "    已配置国内镜像与社区缓存信任，跳过"
+    else
+      sudo mkdir -p /etc/nix
+      if [ -f "$NIX_CUSTOM_CONF" ] && sudo grep -q '^trusted-substituters' "$NIX_CUSTOM_CONF"; then
+        sudo sed -i "s|^trusted-substituters = .*|trusted-substituters = $TRUSTED_SUBSTITUTERS|" "$NIX_CUSTOM_CONF"
+      else
+        printf 'trusted-substituters = %s\n' "$TRUSTED_SUBSTITUTERS" | sudo tee -a "$NIX_CUSTOM_CONF" > /dev/null
+      fi
+      # extra- 前缀 = 追加，保证内置的 cache.nixos.org-1 与安装器写入的其他 key 不被顶掉
+      if ! sudo grep -q "nix-community.cachix.org-1" "$NIX_CUSTOM_CONF"; then
+        printf 'extra-trusted-public-keys = %s\n' "$CACHIX_PUBLIC_KEY" | sudo tee -a "$NIX_CUSTOM_CONF" > /dev/null
+      fi
+      echo "    已写入 $NIX_CUSTOM_CONF"
+    fi
+    if [ ! -f "$NIX_SYSTEM_CONF" ] || ! sudo grep -Eq '^!include[[:space:]]+(nix\.custom\.conf|/etc/nix/nix\.custom\.conf)$' "$NIX_SYSTEM_CONF"; then
+      printf '\n!include nix.custom.conf\n' | sudo tee -a "$NIX_SYSTEM_CONF" > /dev/null
+      echo "    已让 $NIX_SYSTEM_CONF 加载 nix.custom.conf"
+    fi
+  else
+    mkdir -p "$(dirname "$NIX_CONF")"
+    if [ -L "$NIX_CONF" ]; then
+      echo "    $NIX_CONF 已是 Home Manager 托管 symlink，跳过（nix-cn.nix 管理同一镜像列表）"
+    else
+      if [ -f "$NIX_CONF" ] && grep -q '^substituters' "$NIX_CONF"; then
+        echo "    用户级 substituters 已配置，跳过"
+      else
+        echo "substituters = $TRUSTED_SUBSTITUTERS" >> "$NIX_CONF"
+        echo "    已写入用户级 substituters（$NIX_CONF）"
+      fi
+      # 单用户无 daemon，公钥写在用户级 nix.conf 里直接生效（不会触发受限设置警告）
+      if ! grep -q "nix-community.cachix.org-1" "$NIX_CONF" 2>/dev/null; then
+        echo "extra-trusted-public-keys = $CACHIX_PUBLIC_KEY" >> "$NIX_CONF"
+        echo "    已写入社区缓存公钥（$NIX_CONF）"
+      fi
+    fi
+    single_user_cache
+  fi
+}
+
+configure_github_token() {
+  local GITHUB_TOKEN TOKEN_INCLUDE
+  log "3/7 配置 GitHub token（缓解 API 限流）"
+  mkdir -p "$(dirname "$NIX_CONF")"
+  if [ -t 0 ]; then
+    read -r -s -p "    粘贴新 GitHub token（回车确认，留空沿用旧值）: " GITHUB_TOKEN
+    echo
+    if [ -n "$GITHUB_TOKEN" ]; then
+      if [[ "$GITHUB_TOKEN" =~ [[:space:]] ]]; then
+        echo "错误：GitHub token 不应包含空白字符。" >&2
+        exit 1
+      fi
+      install -m 600 /dev/null "$GITHUB_TOKEN_CONF"
+      printf 'access-tokens = github.com=%s\n' "$GITHUB_TOKEN" > "$GITHUB_TOKEN_CONF"
+      unset GITHUB_TOKEN
+      echo "    已安全写入 $GITHUB_TOKEN_CONF（权限 0600）"
+    elif [ -s "$GITHUB_TOKEN_CONF" ]; then
+      echo "    未输入新 token，继续沿用旧值"
+    else
+      echo "    未输入 token，当前保持未配置"
+    fi
+  else
+    echo "    当前非交互终端，保留现有 token 配置"
+  fi
+
+  TOKEN_INCLUDE="!include $GITHUB_TOKEN_CONF"
+  if [ -L "$NIX_CONF" ]; then
+    echo "    $NIX_CONF 已是 Home Manager 托管 symlink，跳过追加 token include"
+  elif ! grep -Fqx "$TOKEN_INCLUDE" "$NIX_CONF" 2>/dev/null; then
+    printf '%s\n' "$TOKEN_INCLUDE" >> "$NIX_CONF"
+  fi
+}
+
+enable_flakes() {
+  log "4/7 永久开启 flakes"
+  mkdir -p "$(dirname "$NIX_CONF")"
+  if [ -L "$NIX_CONF" ]; then
+    echo "    $NIX_CONF 已是 Home Manager 托管 symlink，跳过（nix-cn.nix 已开启 flakes）"
+  elif [ -f "$NIX_CONF" ] && grep -q '^experimental-features' "$NIX_CONF"; then
+    echo "    已开启：$(grep '^experimental-features' "$NIX_CONF")"
+  else
+    echo "experimental-features = nix-command flakes" >> "$NIX_CONF"
+    echo "    已写入 experimental-features = nix-command flakes"
+  fi
+}

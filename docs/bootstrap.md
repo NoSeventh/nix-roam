@@ -2,6 +2,13 @@
 
 [README](../README.md) 给出新机命令。推荐用 [bootstrap/bootstrap.sh](../bootstrap/bootstrap.sh) 进入，实际安装由 [bootstrap/linux.sh](../bootstrap/linux.sh) 完成。原有 `bash bootstrap/linux.sh` 和远程 `linux.sh` 入口仍可用。
 
+两个远程入口都会先取得完整仓库。然后 `linux.sh` 负责预检、日志、构建和激活，并按需调用以下文件里的函数。
+
+- [user.sh](../bootstrap/user.sh) 负责提权、用户切换和 WSL 默认用户设置。
+- [nix.sh](../bootstrap/nix.sh) 负责安装模式、安装器、镜像信任、token 和 flakes。
+
+辅助脚本只定义函数。单独运行它们不会安装环境。排查时仍用上述入口，以保留备份与恢复流程。
+
 ## 安装前
 
 在仓库根运行 `bash bootstrap/bootstrap.sh --check`。也可在最后指定 `x86_64-linux` 或 `aarch64-linux`，必须与本机架构一致。预检不下载、不提权、不调用 Nix、不写日志。

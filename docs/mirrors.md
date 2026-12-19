@@ -1,6 +1,6 @@
 # 国内镜像和缓存
 
-[meta.json](../meta.json) 中的 `substituters` 和 `nixCommunityCachixKey` 是缓存地址与公钥的唯一配置源。`bootstrap/linux.sh` 在安装前用 sed 提取字段，请保持每项为一行扁平字符串。Home Manager 使用 `fromJSON`，`roam doctor` 使用 jq。
+[meta.json](../meta.json) 中的 `substituters` 和 `nixCommunityCachixKey` 是缓存地址与公钥的唯一配置源。`bootstrap/linux.sh` 在安装前用 sed 提取字段，请保持每项为一行扁平字符串。[nix.sh](../bootstrap/nix.sh) 使用这些字段配置缓存。Home Manager 使用 `fromJSON`，`roam doctor` 使用 jq。
 
 ## 二进制缓存
 

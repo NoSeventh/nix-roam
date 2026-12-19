@@ -10,7 +10,7 @@ bin="$work/bin"
 entry="$CLONE_DIR/bootstrap/bootstrap.sh"
 mkdir -p "$CLONE_DIR/bootstrap" "$bin" "$work/nix" "$HOME/.ssh"
 touch "$CLONE_DIR/flake.nix" "$CLONE_DIR/flake.lock"
-for name in bootstrap linux; do
+for name in bootstrap linux user nix; do
   sed -e "s|/etc/NIXOS|$work/NIXOS|g" -e "s| /nix| $work/nix|g" \
     -e "s|^EXPECTED_HOME=.*|EXPECTED_HOME=\"$work/home\"|" \
     -e "s|/run/systemd/system|$work/systemd|g" -e "s|/etc/nix|$work/etc/nix|g" \
@@ -122,12 +122,20 @@ run_case 1 "$entry"
 mv "$work/meta" "$CLONE_DIR/meta.json"
 [ ! -d "$XDG_STATE_HOME" ] && [ ! -d "$HOME/.config" ] || exit 1
 
+LOGIN=other run_case 1 "$entry"
+[[ "$output" == *系统已存在用户* ]]
+[ ! -s "$TRACE" ]
+[ ! -d "$HOME/.config" ]
+
 # Installer, CLI and pre-build must all precede moving any files.
 export ORIGINAL=yes
 FAIL_AT=profile run_case 41 "$entry"
 grep -qx 'curl -fsSL https://nixos.org/nix/install' "$TRACE"
 grep -Fxq 'nix profile add --no-update-lock-file path:./.#homeConfigurations.x86_64-linux.config.programs.home-manager.package' "$TRACE"
 FAIL_AT=build run_case 42 "$entry"
+grep -Fxq "!include $HOME/.config/nix/github-access-tokens.conf" "$HOME/.config/nix/nix.conf"
+[ "$(grep -c '^!include ' "$HOME/.config/nix/nix.conf")" = 1 ]
+[ ! -e "$HOME/.config/nix/github-access-tokens.conf" ]
 grep -qx original "$HOME/.bashrc"
 [ ! -e "$HOME/.bashrc.bak-stamp" ]
 echo prior > "$HOME/.ssh/config.bak-stamp"
@@ -181,13 +189,15 @@ cmp "$work/before" "$work/managed"
 
 # Downloaded legacy script delegates checkout detection to the new entry.
 mkdir -p "$CLONE_DIR/.git" "$work/raw"
-cp "$CLONE_DIR/bootstrap/"*.sh "$work/raw/"
+cp "$CLONE_DIR/bootstrap/"{bootstrap,linux}.sh "$work/raw/"
 stub "$bin/git" <<'EOF'
 [ "$*" = "-C $CLONE_DIR config --get remote.origin.url" ]
 echo nixos-niri-noctalia
 EOF
 run_case 1 "$work/raw/bootstrap.sh" --check
 [ ! -s "$TRACE" ]
+run_case 0 "$work/raw/bootstrap.sh"
+grep -Fxq 'hm switch -b backup --flake path:./.#x86_64-linux' "$TRACE"
 ARCH=aarch64 run_case 0 "$work/raw/linux.sh" aarch64-linux
 grep -Fxq 'hm switch -b backup --flake path:./.#aarch64-linux' "$TRACE"
 echo "bootstrap-flow: $count passed, 0 failed"

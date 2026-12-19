@@ -91,7 +91,9 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   Build the activation package before moving dotfiles. On failure only restore
   this run's backups to unoccupied paths. After a successful switch leave the
   generation in place even if the login check fails. See [troubleshooting](docs/troubleshooting.md).
-  Keep `run_as_root` and `su_root` as top-level multiline bodies for tests.
+  Load `bootstrap/user.sh` and `bootstrap/nix.sh` after checkout discovery.
+  Sourcing either library must only define functions. Keep `run_as_root` and
+  `su_root` as top-level multiline bodies in `bootstrap/user.sh` for tests.
   Tokens live outside Git and the store in 0600 `~/.config/nix/github-access-tokens.conf`
   via optional `!include`. Read tokens through stdin and never log them.
   See [docs/bootstrap.md](docs/bootstrap.md).

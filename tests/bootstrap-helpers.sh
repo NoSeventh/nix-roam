@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# bootstrap/linux.sh 提权前端单测 —— run_as_root / su_root 用 sed 提取加载
-# （linux.sh 不可整体 source：仓库定位段即开始执行安装）。
+# 直接加载用户和 Nix 辅助函数，不执行安装入口。
 # 覆盖最脆的点：sudo/su/皆无 三分派、非终端 stdin 拒走 su（交互安全，curl|bash
 # 不会卡密码提示）、su_root 的 %q 拼串往返（元字符参数经 root shell 解析须还原为
 # 同一 argv）、rc 透传。
@@ -26,17 +25,32 @@ expect_eq() { # 描述 got want
   if [ "$2" = "$3" ]; then ok "$1"; else bad "$1：got [$2] want [$3]"; fi
 }
 
-# 提取被测函数：linux.sh 顶格多行函数体（首行 ^name() {、尾行 ^}）。
-# have() 是单行定义提不出来，测试本地等价重定义——run_as_root 引用的正是这个名字，
-# 分派用例在子 shell 里按需覆盖成桩。
-FUNCS="$(sed -n '/^run_as_root()/,/^}/p; /^su_root()/,/^}/p' "$REPO/bootstrap/linux.sh")"
-case "$FUNCS" in
-  *run_as_root*su_root*) ;;
-  *) printf 'bootstrap-helpers: 从 linux.sh 提取 run_as_root/su_root 失败（函数改成单行或改名了？）\n' >&2; exit 1 ;;
-esac
+# shellcheck source=/dev/null
+source "$REPO/bootstrap/user.sh" || exit 1
+# shellcheck source=/dev/null
+source "$REPO/bootstrap/nix.sh" || exit 1
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
+
+# 只在临时文件验证 WSL 默认用户合并，保留其他段和已有注释。
+expect_eq 'wsl.conf：空文件' "$(wsl_conf_merge tester /dev/null)" '[user]
+default=tester'
+printf '[boot]\nsystemd=true' > "$WORK/wsl.conf"
+expect_eq 'wsl.conf：缺少 user 段且末行无换行' "$(wsl_conf_merge tester "$WORK/wsl.conf")" '[boot]
+systemd=true
+
+[user]
+default=tester'
+printf '[user]\n# keep\ndefault = old\ndefault=dup\n[network]\ndefault=unchanged\n' > "$WORK/wsl.conf"
+merged="$(wsl_conf_merge tester "$WORK/wsl.conf")"
+expect_eq 'wsl.conf：只替换 user 下的默认账号' "$merged" '[user]
+default=tester
+# keep
+[network]
+default=unchanged'
+printf '%s\n' "$merged" > "$WORK/wsl.conf"
+expect_eq 'wsl.conf：重复运行结果不变' "$(wsl_conf_merge tester "$WORK/wsl.conf")" "$merged"
 
 # 假 sudo / 假 su：argv 逐参数一行落盘（sudo 记 $@；su 只认 -c 单串，记 $2），rc=STUB_RC。
 # shebang 用 $BASH 绝对路径而非 #!/usr/bin/env bash——nix build 沙箱没有 /usr/bin/env
@@ -47,8 +61,6 @@ printf '#!%s\nif [ "$1" != "-c" ] || [ $# -ne 2 ]; then\n  printf "su-stub: 只�
 chmod +x "$WORK/bin/sudo" "$WORK/bin/su"
 
 have() { command -v "$1" >/dev/null 2>&1; }  # 与 linux.sh 同名同义
-# shellcheck source=/dev/null
-eval "$FUNCS"
 
 # --- run_as_root 分派：have sudo → 命令原样转发 sudo ---
 (
