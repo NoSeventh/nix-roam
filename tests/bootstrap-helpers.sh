@@ -40,7 +40,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 # 假 sudo / 假 su：argv 逐参数一行落盘（sudo 记 $@；su 只认 -c 单串，记 $2），rc=STUB_RC。
 # shebang 用 $BASH 绝对路径而非 #!/usr/bin/env bash——nix build 沙箱没有 /usr/bin/env
-# （roam-functions.sh 假 nix 同款手法；本地能跑沙箱炸的坑，2026-10-05 沙箱实测再证）。
+# （roam-operations.sh 假 nix 同款手法；本地能跑沙箱炸的坑，2026-10-05 沙箱实测再证）。
 mkdir -p "$WORK/bin"
 printf '#!%s\nprintf "%%s\\n" "$@" >> "${STUB_LOG:?}.sudo"\nexit "${STUB_RC:-0}"\n' "$BASH" > "$WORK/bin/sudo"
 printf '#!%s\nif [ "$1" != "-c" ] || [ $# -ne 2 ]; then\n  printf "su-stub: 只支持 -c <单串>（got %%s 个参数）\\n" "$#" >&2\n  exit 9\nfi\nprintf "%%s\\n" "$2" >> "${STUB_LOG:?}.su"\nexit "${STUB_RC:-0}"\n' "$BASH" > "$WORK/bin/su"

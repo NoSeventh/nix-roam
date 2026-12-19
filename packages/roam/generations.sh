@@ -33,16 +33,16 @@ EOF
   [ -n "$GEN_CURRENT" ] || return 1
 }
 
-# 漂移检测核心（status 展示、doctor 复用）：检出求值 outPath vs 运行世代。
+# 调用者先 load_hm_generations，确保诊断和漂移比较使用同一组世代。
 # 填 DRIFT_EXPECTED / DRIFT_CURRENT / DRIFT_VERDICT，standalone 另附 DRIFT_DETAIL。
 compute_drift() {
   DRIFT_EXPECTED=''
   DRIFT_CURRENT=''
   DRIFT_VERDICT=''
   DRIFT_DETAIL=''
-  local j seen_hist=false
-  load_hm_generations || return 1
-  DRIFT_EXPECTED="$(nix eval --raw "path:./.#$(host_attr).outPath")" || return 1
+  local j seen_hist=false attr
+  attr="$(host_attr)" || return 1
+  DRIFT_EXPECTED="$(nix eval --raw "path:./.#$attr.outPath")" || return 1
   DRIFT_CURRENT="${GEN_PATHS[$GEN_CURRENT]}"
   DRIFT_DETAIL="世代 id ${GEN_IDS[$GEN_CURRENT]}（${GEN_DATES[$GEN_CURRENT]}）"
   # 注意：rollback 的 activate 会把旧内容登记为新世代号，因此「检出是否激活过」

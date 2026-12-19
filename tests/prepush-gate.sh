@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # .githooks/pre-push 差异门控单测 —— source 钩子加载 gate_needed（钩子主段经
-# BASH_SOURCE 执行守卫跳过，与 roam-functions.sh 加载 roam.sh 同款），打桩 git
+# BASH_SOURCE 执行守卫跳过，与 helpers.sh 加载 roam.sh 同款），打桩 git
 # 函数后向 gate_needed 管道注入模拟 stdin（pre-push 协议：每行
 # <local_ref> <local_sha> <remote_ref> <remote_sha>）。
 # 门控的方向性是断言重点（2026-09-29 起黑名单形式）：增量含清单外任一文件——
@@ -27,7 +27,7 @@ expect_rc() { # 描述 期望rc 实际rc
 }
 
 # 加载钩子的 gate_needed；钩子的 set -euo pipefail 会带上（-u/pipefail 保留，
-# errexit 关掉——断言逐条显式判 rc），与 roam-functions.sh 同款处理
+# errexit 关掉——断言逐条显式判 rc），与 helpers.sh 同款处理
 # shellcheck source=/dev/null
 . "$REPO/.githooks/pre-push"
 set +e

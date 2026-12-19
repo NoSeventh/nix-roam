@@ -2,6 +2,10 @@
 
 [roam.sh](../packages/roam.sh) 显式加载 [命令文件](../packages/roam/)。[roam.nix](../packages/roam.nix) 将命令目录固定到 Nix store，和 Bash 补全一起安装。`jq`、`nh` 等由 CLI 列表提供，Home Manager 命令由引导脚本安装。切换前可直接执行 `bash packages/roam.sh <命令>` 使用检出中的版本。
 
+[core.sh](../packages/roam/core.sh) 统一校验架构、目标和日志路径。[switch.sh](../packages/roam/switch.sh) 负责登录用户检查与切换。[diagnostics.sh](../packages/roam/diagnostics.sh) 提供 `info`、`status`、`doctor`，后两者分别读取一次世代列表，再用[同一套比较逻辑](../packages/roam/generations.sh)核对当前配置。
+
+在仓库根运行 `bash tests/roam-functions.sh` 可执行全部 roam 命令测试。各组也能独立运行，例如 `bash tests/roam-modules.sh` 和 `bash tests/roam-generations.sh`。
+
 ## 切换与验证
 
 `roam info` 显示发行版、内核、WSL、架构和工具状态。在仓库根还会解析当前用户名。`roam switch` 校验 `id -un` 与 `meta.json`，再调用以下命令，ARM64 会使用 `aarch64-linux`。

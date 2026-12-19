@@ -12,6 +12,8 @@ source "$roam_lib_dir/generations.sh"
 # shellcheck source=/dev/null
 source "$roam_lib_dir/switch.sh"
 # shellcheck source=/dev/null
+source "$roam_lib_dir/diagnostics.sh"
+# shellcheck source=/dev/null
 source "$roam_lib_dir/rollback.sh"
 # shellcheck source=/dev/null
 source "$roam_lib_dir/gc.sh"
@@ -25,7 +27,7 @@ source "$roam_lib_dir/check.sh"
 source "$roam_lib_dir/inputs.sh"
 
 # --- 4. 分发 ---
-# 执行守卫：被 source 时不分发（tests/roam-functions.sh 加载纯函数做单测）；
+# 执行守卫：被 source 时不分发（tests/helpers.sh 加载纯函数做单测）；
 # 直接执行（bin/roam、bash packages/roam.sh）时 $0 与 BASH_SOURCE 一致，照常分发。
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   cmd="${1:-help}"

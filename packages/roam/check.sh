@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
 # Sourced by packages/roam.sh; globals are shared across command files.
 # shellcheck disable=SC2034
-# 目标名 → flake 属性路径（check 显式目标专用；host_attr 是「当前宿主」的同一
-# 映射。未知目标即 die——cmd_check 解析期借它做即时校验）
-check_attr() {
-  case "$1" in
-    x86_64-linux | aarch64-linux)
-      printf 'homeConfigurations.%s.activationPackage' "$1"
-      ;;
-    *) die "未知目标：$1（可用：x86_64-linux aarch64-linux，缺省=当前宿主）" ;;
-  esac
-}
-
 cmd_check() {
   local build=false targets='' attrs='' t a rc=0 total=0 i cktmp
   while [ "$#" -gt 0 ]; do

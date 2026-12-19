@@ -77,6 +77,16 @@ standalone_target() {
   esac
 }
 
+# check、module 和当前宿主共用的目标校验与属性映射。
+check_attr() {
+  case "$1" in
+    x86_64-linux | aarch64-linux)
+      printf 'homeConfigurations.%s.activationPackage' "$1"
+      ;;
+    *) die "未知目标：$1（可用：x86_64-linux aarch64-linux，缺省=当前宿主）" ;;
+  esac
+}
+
 host_attr() {
   local target
   target="$(standalone_target)" || return 1
@@ -113,52 +123,4 @@ run_logged() {
     printf 'roam: 失败（rc=%s），日志 %s\n' "$rc" "$log" >&2
   fi
   return "$rc"
-}
-
-# os-release permits single/double quotes.
-os_pretty_name() {
-  local label
-  label="$(sed -n 's/^PRETTY_NAME=//p' "${1:-/etc/os-release}" 2>/dev/null | head -n 1)" || return 0
-  label="${label#\"}"
-  label="${label%\"}"
-  label="${label#\'}"
-  label="${label%\'}"
-  printf '%s' "$label"
-}
-
-cmd_info() {
-  local target u current pretty
-  pretty="$(os_pretty_name)"
-  [ -n "$pretty" ] || pretty="$kernel $(uname -r)"
-  target="$(standalone_target)"
-  printf '系统        : %s\n' "$pretty"
-  printf '内核        : %s\n' "$(uname -r)"
-  printf 'WSL         : %s\n' "$(if is_wsl; then printf 是; else printf 否; fi)"
-  printf '宿主类型    : %s\n' 'standalone Home Manager'
-  printf '架构        : %s\n' "$(uname -m)"
-  current="$(id -un)"
-  printf '当前用户    : %s\n' "$current"
-  if [ -f flake.nix ] && [ -f meta.json ]; then
-    u="$(meta_username)"
-    if [ "$current" = "$u" ]; then
-      printf '用户守卫    : 通过（meta.json username=%s）\n' "$u"
-    else
-      printf '用户守卫    : 不通过（当前 %s ≠ meta.json %s，switch 将拒绝）\n' "$current" "$u"
-    fi
-  else
-    printf '用户守卫    : 跳过（cwd 非本仓库检出）\n'
-  fi
-  printf 'switch 目标 : nh home switch --diff always --configuration %s path:./.\n' "$target"
-  printf 'check 目标  : homeConfigurations.%s.activationPackage\n' "$target"
-  if command -v nh >/dev/null 2>&1; then
-    printf 'nh          : 可用\n'
-  else
-    printf 'nh          : 缺失（switch 将拒绝；由 packages/cli-dev.nix 提供）\n'
-  fi
-  if command -v home-manager >/dev/null 2>&1; then
-    printf 'home-manager: 可用（status/rollback 世代枚举用）\n'
-  else
-    printf 'home-manager: 缺失（status/rollback 世代枚举将不可用；由 bootstrap 安装）\n'
-  fi
-  printf '检出目录    : %s\n' "$PWD"
 }
