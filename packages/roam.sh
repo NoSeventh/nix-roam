@@ -45,6 +45,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     flake) cmd_flake "$@" ;;
     module) cmd_module "$@" ;;
     mnt) cmd_mnt "$@" ;;
+    size) cmd_size "$@" ;;
     info) cmd_info "$@" ;;
     help | -h | --help) usage ;;
     *)

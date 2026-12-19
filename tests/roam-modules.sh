@@ -179,4 +179,65 @@ cat "$FIX/registry-good.json" "$FIX/registry-good.json" >"$WORK/registry.json"
 out="$(load_registry "$WORK/registry.json" 2>/dev/null)"; rc=$?
 expect_rc 'registry：多个 JSON 文档须拒绝' 1 "$rc"
 
+# 升级的是工作副本，不接触用户的选配文件和备份目录。
+MODDIR="$(mktemp -d)" || exit 1
+migration() (
+  set -e
+  cd "$REPO"
+  export ROAM_REGISTRY_PATH="$REPO/modules/registry.json" ROAM_LOCAL_DIR="$MODDIR"
+  export XDG_STATE_HOME="$WORK/state"
+  standalone_target() { echo x86_64-linux; }
+  nix() { echo 'unexpected nix call' >&2; exit 9; }
+  cmd_module "$@"
+)
+file="$MODDIR/local.x86_64-linux.json"
+backups="$WORK/state/nix-roam/backups"
+echo '{"host":"x86_64-linux","modules":["mnt","android"],"note":"keep"}' > "$file"
+cp "$file" "$WORK/before"
+out="$(migration migrate --dry-run)"; rc=$?
+expect_rc 'migrate：只读预览成功' 0 "$rc"
+expect_sub 'migrate：预览显示新增项' "$out" '+ science'
+cmp "$file" "$WORK/before" && [ ! -e "$backups" ]
+expect_rc 'migrate：预览不写入' 0 "$?"
+out="$(migration migrate)"; rc=$?
+expect_rc 'migrate：已有机器成功升级' 0 "$rc"
+cmp "$file" "$WORK/before" >/dev/null
+expect_rc 'migrate：升级写入新文件' 1 "$?"
+cmp "$backups"/local.x86_64-linux.json.* "$WORK/before"
+expect_rc 'migrate：原文件逐字节备份' 0 "$?"
+jq -e '.layout=="scenarios-v1" and .note=="keep" and
+  .modules==["mnt","android","science","cpp","rust","go","writing","agents-cli","media-cli"]' "$file" >/dev/null
+expect_rc 'migrate：保留用户选择和额外字段，补齐旧工具' 0 "$?"
+migration disable science >/dev/null
+cp "$file" "$WORK/changed"
+migration migrate >/dev/null
+cmp "$file" "$WORK/changed" && jq -e '(.modules | index("science")) == null' "$file" >/dev/null
+expect_rc 'migrate：重复迁移不撤销用户后续调整' 0 "$?"
+echo '{"modules":["media","agents","creative","office"]}' > "$file"
+migration migrate >/dev/null
+jq -e '.modules==["media","agents","creative","office","science","cpp","rust","go","writing","engineering"]' "$file" >/dev/null
+expect_rc 'migrate：旧媒体补回工程工具，完整模块和已有选择不重复' 0 "$?"
+rm "$file"
+migration migrate --host aarch64-linux >/dev/null
+jq -e '.host=="aarch64-linux" and .modules==["science","cpp","rust","go","writing","agents-cli","media-cli"]' "$MODDIR/local.aarch64-linux.json" >/dev/null
+expect_rc 'migrate：无旧选配可显式恢复旧基础工具，不预设 Android' 0 "$?"
+[ ! -e "$file" ]
+expect_rc 'migrate：不写入另一架构' 0 "$?"
+echo '{"modules":["mnt"]}' > "$file"
+migration migrate --keep-selection >/dev/null
+jq -e '.layout=="scenarios-v1" and .modules==["mnt"]' "$file" >/dev/null
+expect_rc 'migrate：允许明确选择新基础环境' 0 "$?"
+for badfile in '{"modules":["bad"]}' '{"layout":"other","modules":[]}' '{"host":"other","modules":[]}' '{"modules":' '{"modules":"cpp"}'; do
+  echo "$badfile" > "$file"
+  migration migrate >/dev/null 2>&1
+  expect_rc "migrate：拒绝异常数据 $badfile" 1 "$?"
+  expect_eq 'migrate：错误不覆盖旧文件' "$(cat "$file")" "$badfile"
+done
+rm "$file"
+ln -s "$WORK/before" "$file"
+migration migrate >/dev/null 2>&1
+expect_rc 'migrate：拒绝替换符号链接' 1 "$?"
+[ -L "$file" ]
+expect_rc 'migrate：链接保留' 0 "$?"
+
 finish_tests

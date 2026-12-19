@@ -43,7 +43,7 @@ cd "$REPO" || exit 9
 
 # --- 一级 ---
 got="$(compline roam '' | joined)"
-expect_eq '一级：十一子命令 + help' "$got" 'switch status doctor rollback gc check update flake module mnt info help -h --help'
+expect_eq '一级：十二子命令 + help' "$got" 'switch status doctor rollback gc size check update flake module mnt info help -h --help'
 got="$(compline roam ch | joined)"
 expect_eq '前缀 ch → check' "$got" 'check'
 got="$(compline roam fl | joined)"
@@ -86,7 +86,7 @@ expect_contains 'rollback：--yes' "$got" --yes
 
 # --- module：子动作两级 + 模块名（自 registry.json 实时提取，仓库根跑）---
 got="$(compline roam module '' | joined)"
-expect_eq 'module：子动作' "$got" 'init list enable disable --help'
+expect_eq 'module：子动作' "$got" 'init list migrate enable disable --help'
 got="$(compline roam module in | joined)"
 expect_eq 'module：前缀 in → init' "$got" 'init'
 got="$(compline roam module list '' | joined)"
@@ -103,6 +103,10 @@ expect_eq 'module：disable 前缀 and → android' "$got" 'android'
 got="$(compline roam module list --host '' | joined)"
 expect_eq 'module：--host 只补 Linux 架构' "$got" 'x86_64-linux aarch64-linux'
 
+got="$(compline roam module migrate '' | joined)"
+expect_eq 'module：迁移选项' "$got" '--dry-run --keep-selection --host'
+got="$(compline roam size '' | joined)"
+expect_eq 'size：大文件列表' "$got" '--top'
 # --- mnt ---
 got="$(compline roam mnt '' | joined)"
 expect_eq 'mnt：动作' "$got" 'start stop status --help'

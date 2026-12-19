@@ -8,6 +8,12 @@ ls -lt "${XDG_STATE_HOME:-$HOME/.local/state}"/nix-roam/linux-*.log
 
 先看失败前最后一个 `N/7` 标记。预检和获取仓库阶段没有安装日志，请看终端输出。分享日志前隐去个人信息。
 
+## 旧版升级
+
+出现 `checkRoamMigration` 提示时，先从仓库根执行 `bash packages/roam.sh module migrate --dry-run`，按[迁移步骤](bootstrap.md#旧版-linux-迁移)确认选配。旧版命令可能没有 `migrate` 或 `size`。迁移后仍被拦截时请检查工作目录、架构和 `layout`，切换必须使用 `path:./.` 才能读到本机文件。
+
+找不到 `root`、`lean`、`cargo`、`go`、`typst` 或 `xelatex` 时，核对[场景模块](modules.md)。仅选 `office` 不安装 TeX Live，需要时显式启用 `latex`。
+
 ## 启动和权限
 
 | 现象 | 建议 |

@@ -1,19 +1,52 @@
-# Linux 模块与本机选配
+# Linux 工作场景与本机选配
 
-两个输出都从 [home/default.nix](../home/default.nix) 导入 CLI 核心、镜像、会话加载和显式选中的模块。默认列表为空，WSL 和桌面使用同一入口。
+[home/default.nix](../home/default.nix) 为两种架构显式导入通用开发环境、会话配置、缓存和用户选择的模块。默认无选配。升级前先阅读[迁移指南](bootstrap.md#旧版-linux-迁移)。
 
-| 名称 | 提供的用户级功能 |
+## 科研与写作
+
+| 名称 | 提供的功能 |
+|---|---|
+| `science` | C++ ROOT、`root -l` 别名、Lean 4 |
+| `writing` | Typst、Tinymist、Typstyle、Pandoc |
+| `latex` | 完整 TeX Live，含 `pdflatex`、`xelatex` 和 `latexmk` |
+
+一般科研排版可以先选 `writing`。需要编译 LaTeX 时另选 `latex`，该模块使用 `pkgs-stable.texliveFull`，下载和磁盘需求较大。科研计算依赖按项目管理。需要图形化 RStudio 时可选 `dev`。
+
+## 软件开发
+
+| 名称 | 提供的功能 |
+|---|---|
+| `cpp` | 在基础 GCC、Make、CMake、Ninja、GDB 和 pkg-config 上增加 Autotools、Bison、Flex、gettext、Valgrind 等 |
+| `rust` | rustc、Cargo |
+| `go` | Go、gopls、Delve、go-tools |
+| `android` | adb、fastboot、OpenJDK、Gradle、Android Studio 和[只读 SDK](#android-sdk) |
+| `dev` | Zed、Warp、Neovide、Vim、Emacs、gitui、RStudio、Biome |
+| `agents-cli` | OpenCode、pi、codegraph、rtk、Hugging Face Hub CLI |
+| `agents` | 包含 `agents-cli` 的工具，另有 Codex、cc-switch、agent-browser、deepseek-harness、OpenCode Desktop、Cherry Studio、SillyTavern |
+
+Nixvim 保留原有语言服务。编辑器可用的语言服务和终端中的编译器各自管理。Android 仅在明确选择时启用，项目结束后可用 `roam module disable android` 取消。
+
+## 办公与创作
+
+| 名称 | 提供的功能 |
+|---|---|
+| `office` | LibreOffice、OnlyOffice、Thunderbird、Calibre、思源笔记、日历、词典和工作沟通 |
+| `media-cli` | mpv、FFmpeg、yt-dlp |
+| `media` | 包含 `media-cli` 的工具，另有 VLC、音乐客户端、qBittorrent 和哔哩哔哩客户端 |
+| `creative` | GIMP、Inkscape、Krita、Pinta、digiKam、darktable、Blender、OBS Studio、FFmpeg |
+| `engineering` | FreeCAD、LibreCAD、QCAD、OpenSCAD、QGIS |
+
+`roam module list` 的勾选只表示明确选择。完整模块复用轻量模块的工具，`creative` 和媒体模块共享同一份 FFmpeg 定义。同时选择时由 Home Manager 按文件去重。想从完整媒体环境切到命令行，可先 `roam module enable media-cli`，再 `roam module disable media`，最后统一切换。
+
+## 环境集成
+
+| 名称 | 提供的功能 |
 |---|---|
 | `input-method` | Fcitx5、Rime、雾凇拼音、小鹤双拼、XDG 自启动 |
 | `terminals` | Alacritty、Ghostty、Kitty、WezTerm 和对应配置 |
 | `browsers` | 实验浏览器 Servo |
-| `dev` | Zed、Warp、Neovide、Vim、Emacs、gitui、RStudio、Biome |
-| `media` | 播放器、创作与录屏软件、CAD、GIS 和下载客户端 |
-| `office` | LibreOffice、邮件、笔记、视频会议和完整 TeX Live |
 | `proxy` | 代理客户端及命令行工具，系统服务和 TUN 由宿主管理 |
-| `agents` | AI 工具、编辑器和聊天客户端 |
-| `mnt` | 创建 Juno 挂载目录，交互式 Bash 启动时尝试 SSHFS，见 [排查说明](roam.md#sshfs) |
-| `android` | adb、fastboot、JDK、Gradle、Android Studio 和只读 Android SDK |
+| `mnt` | 创建 Juno 挂载目录，交互式 Bash 启动时尝试 SSHFS，见[排查说明](roam.md#sshfs) |
 
 ## 选配文件
 
@@ -22,12 +55,12 @@
 ```json
 {
   "host": "x86_64-linux",
-  "modules": ["mnt", "android"]
+  "modules": ["science", "writing"]
 }
 ```
 
-- 文件存在时，`modules` 就是完整选择，`[]` 表示关闭全部可选模块。`updated` 只作记录。若提供 `host`，必须匹配输出名。未知模块和错误类型会导致求值失败。
-- `roam` 使用 `jq`，Nix 使用 `fromJSON`。注册表 [registry.json](../modules/registry.json) 的 v2 格式只保留 `name` 和 `desc`。字段顺序和缩进不影响含义。
+- 文件存在时，`modules` 就是完整选择，`[]` 表示关闭全部可选模块。`updated` 只作记录。可选的 `layout` 字段仅标记已确认的场景迁移，唯一支持值为 `scenarios-v1`。若提供 `host`，必须匹配输出名。未知模块和错误类型会导致求值失败。
+- `roam` 使用 `jq`，Nix 使用 `fromJSON`。注册表 [registry.json](../modules/registry.json) 的 v2 格式用 `name` 和 `desc` 描述模块，`group` 只控制列表展示。字段顺序和缩进不影响含义。
 - [selection.nix](../lib/selection.nix) 将名字映射为 `modules/<name>/home.nix`，每个文件是完整的 Home Manager 模块。配置中的 `roam.selectedModules` 只读。新增模块时同步登记和补测试。
 - 本机文件不随 Git 同步。迁移机器时单独备份选配。`path:./.` 会把检出目录复制进 Nix store，密钥和 token 请放在仓库外。
 

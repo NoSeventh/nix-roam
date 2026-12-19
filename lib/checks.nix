@@ -54,11 +54,30 @@ in
         self.homeConfigurations.x86_64-linux.config.roam.selectedModules
         self.homeConfigurations.aarch64-linux.config.roam.selectedModules
       ];
+      # 独立于当前检出的选配，验证 HM 实际生成的迁移检查。
+      guard = (home.extendModules {
+        specialArgs.hostKey = "__migration-check";
+      }).config.home.activation.checkRoamMigration;
     in
     assert metadata == names;
     assert !overridden.success;
     assert builtins.deepSeq outputMetadata true;
+    assert builtins.elem "writeBoundary" guard.before;
     pkgs.runCommand "selection-metadata" { } ''
+      cat > guard.sh <<'EOF'
+      ${guard.data}
+      EOF
+      unset oldGenPath
+      "$BASH" -eu guard.sh
+      export oldGenPath="$PWD/previous"
+      mkdir -p "$oldGenPath/home-path/bin"
+      "$BASH" -eu guard.sh
+      touch "$oldGenPath/home-path/bin/roam"
+      chmod +x "$oldGenPath/home-path/bin/roam"
+      if "$BASH" -eu guard.sh 2>hint; then exit 1; fi
+      grep -Fq 'module migrate --dry-run' hint
+      touch "$oldGenPath/nix-roam-scenarios-v1"
+      "$BASH" -eu guard.sh
       touch $out
     '';
 

@@ -23,6 +23,18 @@ nh home switch --diff always --configuration x86_64-linux path:./.
 
 默认日志目录为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`，切换、体检、回滚和挂载操作各自记录日志。
 
+## 安装体积
+
+在 Git 检出根运行 `roam size`，比较同架构 `.#` 默认配置和 `path:./.` 本机配置。命令离线求值，使用 `nix path-info` 读取已构建的激活包。缺少依赖缓存或产物时会失败，不会自动构建或激活。以 x86_64 为例，可先运行以下命令。
+
+```bash
+nix build --no-link .#homeConfigurations.x86_64-linux.activationPackage
+roam check --build
+roam size --top
+```
+
+每个闭包内共享的 store 路径只统计一次。显示的是运行依赖的 NAR 体积，实际下载量、磁盘占用和清理后可释放空间都可能不同。`--top` 额外列出本机最大的十个单独路径，大小包含该路径自身的数据。若要知道关闭某项工具能减少多少依赖，需比较两套构建结果。`roam module migrate` 用法见[旧版迁移](bootstrap.md#旧版-linux-迁移)。
+
 ## 世代管理
 
 `roam rollback --list` 列出世代，`roam rollback 21` 激活指定世代。省略编号时选择上一条内容不同的世代。执行前默认确认，`--yes` 跳过确认。重新激活可能生成新的世代号，不会自动修改 Git 检出和本机选配。

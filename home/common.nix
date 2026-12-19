@@ -1,5 +1,5 @@
 # Linux CLI defaults. Keep desktop integration in optional modules.
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 let
   inherit (import ./personal.nix) gitUser juno axonUser;
   remote = "${juno.user}@${juno.hostname}";
@@ -32,12 +32,13 @@ in
       junofs = "cd ~/mnt/juno/junofs/users/${juno.user}";
       workfs = "cd ~/mnt/juno/workfs2/juno/${juno.user}";
       lustrefs = "cd ~/mnt/juno/lustrefs/juno26/users/${juno.user}";
-      root = "root -l";
       archbox = "distrobox enter archbox";
       susebox = "distrobox enter susebox";
       fedorabox = "distrobox enter fedorabox";
       kalibox = "distrobox enter kalibox";
       debianbox = "distrobox enter debianbox";
+    } // lib.optionalAttrs (builtins.elem "science" config.roam.selectedModules) {
+      root = "root -l";
     };
   };
 

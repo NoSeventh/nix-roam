@@ -1,5 +1,6 @@
 { pkgs, ... }:
 {
+  imports = [ ../agents-cli/home.nix ];
   home.packages = with pkgs; [
     # AI Agent 工具
     cc-switch

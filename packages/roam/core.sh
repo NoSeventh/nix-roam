@@ -14,6 +14,7 @@ usage() {
                      y/N 确认、--yes 跳过、--list 只列；更深的回退用显式世代号）
   gc [选项]         清理旧世代与无引用路径（--older-than Nd / --all / --system /
                     --dry-run；默认只清理用户环境；无需检出目录）
+  size [--top]      对比已构建的默认和本机运行闭包，可列出最大的十个路径
   check [--build] [目标...]
                      验证目标：默认求值（nix eval --raw …drvPath，CI 第一层）；
                      --build 时构建（nix build --no-link，CI 第二层）。
@@ -31,6 +32,7 @@ usage() {
                     机器本地模块选配（local.<主机键>.json，gitignored）：
                     init   生成选配文件（以当前有效选择为种子，零行为变化）
                     list   注册表目录 + 该机 on/off（--host 看其它主机键）
+                    migrate  迁移旧版工具（--dry-run 预览，--keep-selection 只保留原名单）
                     enable <名...> 启用（未知名拒绝）
                     disable <名...> 停用（未启用为幂等 no-op）
                     主机键为输出名（x86_64-linux / aarch64-linux）

@@ -23,8 +23,8 @@ load_registry "$REG"
 i=0
 while [ "$i" -lt "${#REG_NAMES[@]}" ]; do
   name="${REG_NAMES[$i]}"
-  if jq -e --argjson i "$i" --arg name "$name" --arg desc "${REG_DESC[$i]}" \
-      '.modules[$i] == {name: $name, desc: $desc}' "$REG" >/dev/null; then
+  if jq -e --argjson i "$i" --arg name "$name" --arg desc "${REG_DESC[$i]}" --arg group "${REG_GROUPS[$i]}" \
+      '.modules[$i] == {name: $name, desc: $desc, group: $group}' "$REG" >/dev/null; then
     ok "注册表与 roam 解析一致：$name"
   else
     bad "注册表字段不符：$name"

@@ -9,21 +9,24 @@ load_registry() {
   require_jq
   REG_NAMES=()
   REG_DESC=()
-  local f="$1" rows name desc
+  REG_GROUPS=()
+  local f="$1" rows name desc group
   [ -f "$f" ] || die "未找到注册表 $f（须在仓库检出目录运行）"
   rows="$(jq -ser 'if length == 1 then .[0] else error("expected one JSON document") end |
     if type == "object" and .version == 2 and
        (.modules | type == "array" and length > 0) and
        all(.modules[];
          (.name | type == "string" and test("^[a-z][a-z0-9-]*$")) and
-         (.desc | type == "string" and length > 0)) and
+         (.desc | type == "string" and length > 0) and
+         (if has("group") then (.group | type == "string" and length > 0) else true end)) and
        ([.modules[].name] | length == (unique | length))
-    then .modules[] | [.name, .desc] | @tsv
+    then .modules[] | [.name, .desc, (.group // "模块")] | @tsv
     else error("invalid module registry") end
   ' "$f")" || die "注册表 $f 格式无效（version=2、非空模块列表、唯一合法名字与说明）"
-  while IFS=$'\t' read -r name desc; do
+  while IFS=$'\t' read -r name desc group; do
     REG_NAMES+=("$name")
     REG_DESC+=("$desc")
+    REG_GROUPS+=("$group")
   done <<EOF
 $rows
 EOF
@@ -51,6 +54,7 @@ local_selection_read() {
   names="$(jq -ser --arg key "$1" 'if length == 1 then .[0] else error("expected one JSON document") end |
     if type == "object" and
        (if has("host") then .host == $key else true end) and
+       (if has("layout") then .layout == "scenarios-v1" else true end) and
        (.modules | type == "array") and
        all(.modules[]; type == "string" and test("^[a-z][a-z0-9-]*$"))
     then .modules | join("\n")
@@ -61,12 +65,17 @@ local_selection_read() {
 
 # 临时文件与目标同目录，写入成功再原子替换。
 local_selection_write() {
-  local k="$1" f tmp
+  local k="$1" f tmp input=/dev/null migrate=false
   shift
+  if [ "${1:-}" = --migrate ]; then migrate=true; shift; fi
   f="$(local_file "$k")"
+  [ ! -L "$f" ] || die "拒绝写入符号链接 $f"
+  if [ -f "$f" ]; then input="$f"; fi
   tmp="$(mktemp "${f}.tmp.XXXXXX")" || return 1
-  if ! jq -n --arg host "$k" --arg updated "$(date '+%F %T')" \
-    '{host: $host, updated: $updated, modules: $ARGS.positional}' --args "$@" >"$tmp" || ! mv "$tmp" "$f"; then
+  if ! jq -s --arg host "$k" --arg updated "$(date '+%F %T')" --argjson migrate "$migrate" --args '
+    (.[0] // {}) + {host: $host, updated: $updated, modules: $ARGS.positional}
+    | if $migrate then .layout = "scenarios-v1" else . end
+  ' "$@" <"$input" >"$tmp" || ! mv -T -- "$tmp" "$f"; then
     rm -f "$tmp"
     die "无法写入 $f"
   fi
@@ -81,12 +90,59 @@ effective_selection() {
 
 sel_has() { printf '%s\n' "$1" | grep -qxF "$2"; }
 
+# 只补齐旧基础环境实际提供的工具。完整 AI、媒体模块已经包含各自的 CLI。
+migrate_selection() {
+  local key="$1" preview="$2" keep="$3" f cur='' add='' name backup dir
+  f="$(local_file "$key")"
+  if [ -L "$f" ] || { [ -e "$f" ] && [ ! -f "$f" ]; }; then
+    die "拒绝迁移非常规文件 $f"
+  fi
+  if [ -f "$f" ]; then
+    cur="$(local_selection_read "$key")" || die "无法读取 $f，未修改选配"
+    for name in $cur; do
+      module_lookup "$name" || die "旧选配包含未知模块 $name，未修改 $f"
+    done
+    if jq -e '.layout == "scenarios-v1"' "$f" >/dev/null; then
+      echo "roam: $f 已迁移，无变化"
+      return 0
+    fi
+  fi
+  printf '当前 %s\n' "$(printf '%s' "${cur:-（无选配）}" | tr '\n' ' ')"
+  if [ "$keep" = false ]; then
+    add='science cpp rust go writing'
+    if ! sel_has "$cur" agents; then add="$add agents-cli"; fi
+    if sel_has "$cur" media; then add="$add creative engineering"; else add="$add media-cli"; fi
+  fi
+  for name in $add; do
+    module_lookup "$name" || die "注册表缺少 $name，未修改 $f"
+    if ! sel_has "$cur" "$name"; then
+      printf '  + %s\n' "$name"
+      cur="$(printf '%s\n%s\n' "$cur" "$name")"
+    fi
+  done
+  if [ "$preview" = true ]; then
+    printf '预览结束，未写入 %s，也未激活。\n' "$f"
+    return 0
+  fi
+  if [ -f "$f" ]; then
+    dir="$(state_dir)/backups"
+    mkdir -p "$dir" || die "无法创建 $dir"
+    backup="$(mktemp "$dir/local.$key.json.XXXXXXXX")" || die '无法创建备份'
+    cat "$f" >"$backup" || die "备份失败，未修改 $f"
+    printf '原文件备份 %s\n' "$backup"
+  fi
+  # shellcheck disable=SC2086  # 名称均通过格式和注册表校验。
+  local_selection_write "$key" --migrate $cur || die "无法迁移 $f"
+  printf '已迁移 %s，尚未激活。请先运行 roam check --build。\n' "$f"
+}
+
 module_usage() {
   cat <<'EOF'
 用法：roam module <动作> [名...] [--host K]
 
   init               生成 local.<主机键>.json（以当前有效选择为种子，首次零行为变化）
   list               注册表目录 + 该机 on/off（--host K 看其它主机键）
+  migrate            升级旧版选配，补齐原有工具（--dry-run 预览，--keep-selection 只保留原名单）
   enable <名...>     启用模块（拒绝未知名称）
   disable <名...>    停用模块（未启用为幂等 no-op）
   -h, --help         显示本帮助
@@ -98,13 +154,18 @@ EOF
 }
 
 cmd_module() {
-  local action='' host_key='' names='' n f seed cur changed new_name
+  local action='' host_key='' names='' n f seed cur changed new_name preview=false keep=false
   [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] && { module_usage; return 0; }
   [ "$#" -ge 1 ] || { module_usage >&2; die 'module: 缺少动作（init / list / enable / disable）'; }
   action="$1"
   shift
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      --dry-run|--keep-selection)
+        [ "$action" = migrate ] || die "$1 仅用于 module migrate"
+        if [ "$1" = --dry-run ]; then preview=true; else keep=true; fi
+        shift
+        continue ;;
       --host)
         [ "$#" -ge 2 ] && [ -n "$2" ] || die 'module: --host 需要参数（主机键）'
         host_key="$2"
@@ -127,6 +188,10 @@ cmd_module() {
   check_attr "$host_key" >/dev/null
   f="$(local_file "$host_key")"
   case "$action" in
+    migrate)
+      [ -z "$names" ] || die 'module migrate 不接受模块名'
+      migrate_selection "$host_key" "$preview" "$keep"
+      ;;
     init)
       [ -z "$names" ] || die 'module init 不接受模块名（种子 = 当前有效选择）'
       [ -f "$f" ] && die "已存在 $f（要调整用 enable/disable；要重来先删文件）"
@@ -137,7 +202,7 @@ cmd_module() {
       printf 'roam: 已生成 %s（%s 层，种子 = 当前有效选择，行为无变化）\n' "$f" "$(printf '%s\n' "$seed" | grep -c . || true)"
       ;;
     list)
-      local on eff
+      local on eff group=''
       eff="$(effective_selection "$host_key")" || die "无法读取 $host_key 的有效选择，请检查 $f"
       if [ -f "$f" ]; then
         printf '主机键 %s · 本机选配 %s（%s 层启用）\n' "$host_key" "$f" "$(printf '%s\n' "$eff" | grep -c . || true)"
@@ -147,11 +212,15 @@ cmd_module() {
       printf '%-4s %-18s %s\n' 'on?' '模块' '说明'
       n=0
       while [ "$n" -lt "${#REG_NAMES[@]}" ]; do
+        if [ "$group" != "${REG_GROUPS[$n]}" ]; then
+          group="${REG_GROUPS[$n]}"
+          printf '\n[%s]\n' "$group"
+        fi
         if sel_has "$eff" "${REG_NAMES[$n]}"; then on='✓'; else on='·'; fi
         printf '%-4s %-18s %s\n' "$on" "${REG_NAMES[$n]}" "${REG_DESC[$n]}"
         n=$((n + 1))
       done
-      printf '基础 CLI 始终启用。\n'
+      printf '通用开发环境始终启用。勾选表示显式选择，完整模块也可包含轻量模块的工具。\n'
       ;;
     enable | disable)
       [ -n "$names" ] || die "module $action: 至少给一个模块名（roam module list 查看）"
@@ -205,7 +274,7 @@ cmd_module() {
       ;;
     *)
       module_usage >&2
-      die "module: 未知动作：$action（init / list / enable / disable）"
+      die "module: 未知动作：$action（init / list / migrate / enable / disable）"
       ;;
   esac
 }

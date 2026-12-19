@@ -25,9 +25,6 @@ with pkgs; [
   pkgs-stable.eza
   zellij
   pkgs-stable.tmux
-  pkgs-stable.mpv
-  pkgs-stable.ffmpeg
-  pkgs-stable.pandoc
   pkgs-stable.cmatrix
   pkgs-stable.sl
   pkgs-stable.asciiquarium
@@ -43,27 +40,9 @@ with pkgs; [
   pkgs-stable.ninja
   pkgs-stable.gdb
   pkgs-stable.pkg-config
-  # autotools 家族 + bison/flex + gettext（2026-10-07 补齐）：手边 autoreconf /
-  # 构建 ./configure 类源码树即取即用；跨平台可构建，无 buildEnv 冲突。
-  # 项目需锁定特定版本时仍走各自的 nix-shell，不放全局。
-  pkgs-stable.autoconf
-  pkgs-stable.automake
-  pkgs-stable.libtool
-  pkgs-stable.m4
-  pkgs-stable.bison
-  pkgs-stable.flex
-  pkgs-stable.gettext
-  pkgs-stable.rustc
-  pkgs-stable.cargo
-  pkgs-stable.go
-  pkgs-stable.gopls
-  pkgs-stable.delve
-  pkgs-stable.go-tools
   # 项目运行时交给 uv、开发环境或原生发行版。
   pkgs-stable.uv
   pkgs-stable.jq
-  opencode
-  pi-coding-agent
 
   # --- 本仓库自有工具 ---
   (pkgs.callPackage ./roam.nix { })
@@ -73,25 +52,11 @@ with pkgs; [
   nil
   nixpkgs-fmt
 
-  # --- 排版（便携 CLI） ---
-  typst
-  tinymist
-  typstyle
-
-  # --- AI 开发辅助 CLI ---
-  codegraph
-  rtk
-  python3Packages.huggingface-hub
-
-  # --- 小众 / 网络 CLI ---
-  yt-dlp
+  # --- 网络工具 ---
   pkgs-stable.sshfs
   pkgs-stable.wget
   pkgs-stable.curl
   pkgs-stable.aria2
 
   bubblewrap
-  pkgs-stable.valgrind
-  pkgs-stable.root
-  pkgs-stable.lean4
 ]

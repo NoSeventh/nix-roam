@@ -2,44 +2,104 @@
   "version": 2,
   "modules": [
     {
-      "name": "input-method",
-      "desc": "桌面 Linux 用户级 Fcitx5 + Rime 雾凇拼音（默认小鹤双拼）"
+      "name": "science",
+      "desc": "物理与数学研究，C++ ROOT、Lean 4",
+      "group": "科研与写作"
     },
     {
-      "name": "browsers",
-      "desc": "实验浏览器 Servo"
+      "name": "writing",
+      "desc": "科研写作与转换，Typst、Tinymist、Typstyle、Pandoc",
+      "group": "科研与写作"
     },
     {
-      "name": "dev",
-      "desc": "开发工具与编辑器（Zed、Warp、Neovide、Emacs、RStudio 等）"
+      "name": "latex",
+      "desc": "完整 TeX Live，含 pdfLaTeX、XeLaTeX、latexmk",
+      "group": "科研与写作"
     },
     {
-      "name": "media",
-      "desc": "媒体与创作：播放器/图像视频编辑/CAD/录屏/下载娱乐客户端"
+      "name": "cpp",
+      "desc": "C/C++ 扩展，Autotools、Bison、Flex、gettext、Valgrind",
+      "group": "软件开发"
     },
     {
-      "name": "office",
-      "desc": "开源办公套件/邮件文献/笔记/中文软件/视频会议/texlive scheme-full"
+      "name": "rust",
+      "desc": "Rust 开发，rustc、Cargo",
+      "group": "软件开发"
     },
     {
-      "name": "proxy",
-      "desc": "代理客户端与命令行工具"
-    },
-    {
-      "name": "agents",
-      "desc": "AI 工具、IDE 与聊天客户端"
-    },
-    {
-      "name": "mnt",
-      "desc": "交互式 Bash 自动挂载 IHEP Juno（SSHFS）"
+      "name": "go",
+      "desc": "Go 开发，Go、gopls、Delve、go-tools",
+      "group": "软件开发"
     },
     {
       "name": "android",
-      "desc": "Android 开发工具、Android Studio 与预置只读 SDK"
+      "desc": "Android 开发工具、Android Studio 与预置只读 SDK",
+      "group": "软件开发"
+    },
+    {
+      "name": "dev",
+      "desc": "编辑器与 IDE，Zed、Warp、Neovide、Vim、Emacs、RStudio、gitui、Biome",
+      "group": "软件开发"
+    },
+    {
+      "name": "agents-cli",
+      "desc": "AI 编程命令行，OpenCode、pi、codegraph、rtk、Hugging Face Hub",
+      "group": "软件开发"
+    },
+    {
+      "name": "agents",
+      "desc": "AI 编程与聊天，含 agents-cli 工具、Codex、浏览器自动化和桌面客户端",
+      "group": "软件开发"
+    },
+    {
+      "name": "office",
+      "desc": "表单与文档，LibreOffice、OnlyOffice、邮件、文献与笔记",
+      "group": "办公与创作"
+    },
+    {
+      "name": "media-cli",
+      "desc": "命令行播放、转换与下载，mpv、FFmpeg、yt-dlp",
+      "group": "办公与创作"
+    },
+    {
+      "name": "media",
+      "desc": "播放、下载与娱乐，含 media-cli 工具、VLC、音乐客户端、qBittorrent",
+      "group": "办公与创作"
+    },
+    {
+      "name": "creative",
+      "desc": "绘图、摄影、视频与录屏，含 Blender、OBS 和 FFmpeg",
+      "group": "办公与创作"
+    },
+    {
+      "name": "engineering",
+      "desc": "工程设计与 GIS，FreeCAD、LibreCAD、QCAD、OpenSCAD、QGIS",
+      "group": "办公与创作"
+    },
+    {
+      "name": "input-method",
+      "desc": "桌面 Linux 用户级 Fcitx5 + Rime 雾凇拼音（默认小鹤双拼）",
+      "group": "环境集成"
     },
     {
       "name": "terminals",
-      "desc": "桌面终端与配置（Alacritty、Ghostty、Kitty、WezTerm）"
+      "desc": "桌面终端与配置（Alacritty、Ghostty、Kitty、WezTerm）",
+      "group": "环境集成"
+    },
+    {
+      "name": "browsers",
+      "desc": "实验浏览器 Servo",
+      "group": "环境集成"
+    },
+    {
+      "name": "proxy",
+      "desc": "代理客户端与命令行工具",
+      "group": "环境集成"
+    },
+    {
+      "name": "mnt",
+      "desc": "交互式 Bash 自动挂载 IHEP Juno（SSHFS）",
+      "group": "环境集成"
     }
   ]
 }

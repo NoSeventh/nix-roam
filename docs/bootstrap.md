@@ -61,12 +61,30 @@
 
 ## 旧版 Linux 迁移
 
-从多系统版本的 **独立 Linux Home Manager** 迁移时，保留原有 `local.<架构>.json`，无需重装 Nix。原有九个模块名继续可用。注册表已升级到 v2，旧版 `roam module` 可能读不懂。取得新版仓库后，在仓库根使用检出中的命令完成一次过渡。
+适用于已通过旧版 nix-roam 管理的独立 Linux 或 WSL2，包括从多平台版本升级的独立 Home Manager 环境。新机器直接安装即可。**每台旧机器使用自己的检出迁移一次**，先保留原来的 `local.<架构>.json`，即使原先没有此文件也可迁移。
+
+先更新仓库，在仓库根运行新版脚本。已安装的旧 `roam` 可能还没有 `migrate` 命令。
 
 ```bash
+bash packages/roam.sh module migrate --dry-run
+bash packages/roam.sh module migrate
 bash packages/roam.sh module list
 bash packages/roam.sh check --build
 bash packages/roam.sh switch
 ```
 
-最后一条才会激活。重开终端后可直接使用 `roam`。通过当前引导安装的新机器可跳过这组命令。
+预览不写文件。第二条命令备份并更新本机选配，只有最后一条激活。重开终端后可直接用 `roam`。如要直接采用较小的通用开发环境，保留原来的显式模块名并放弃原基础环境中的专项工具，请将前两条命令都加上 `--keep-selection`。此选项也会接受新版 `media` 的较小范围。
+
+| 旧环境 | 常规迁移的处理 |
+|---|---|
+| 全部旧机器 | 补齐 `science cpp rust go writing`，保留 ROOT、Lean、扩展构建工具、Go、Rust、Typst 与 Pandoc |
+| 未选 `agents` 或 `media` | 分别补齐 `agents-cli` 或 `media-cli`，保留原有命令行工具 |
+| 已选 `media` | 保留 `media`，再加 `creative engineering`，保留绘图、录屏和 CAD 等工具 |
+| 已选 `office` | 保留原办公应用。旧版未提供可执行 TeX 环境，按需另选 `latex` |
+| 其他显式模块 | 原样保留。只有原先选过 `android` 的机器才会继续安装它 |
+
+原文件备份在 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam/backups/`，命令会打印具体位置。备份位于检出外。原先没有文件时只新建选配。迁移会保留其他字段并写入 `"layout": "scenarios-v1"`。同一文件再次迁移会跳过，不会重新启用后来主动关闭的工具。未知模块、错误架构、损坏的文件和符号链接会阻止迁移。
+
+Home Manager 在写入前检查上一代。检测到含 `roam` 的旧世代且新配置未确认迁移时，会停止激活并提示迁移，直接用 `home-manager switch` 也适用。请使用包含本机选配的 `path:./.`。新机没有旧世代，重新安装系统或更换家目录后需自己确认是否要恢复旧工具。
+
+若要撤销未激活的迁移，先另存当前选配，再把备份复制回原位置。原先没有文件时移走新文件。如果已经激活，先用 [roam rollback](roam.md#世代管理) 选择原世代，再恢复对应的选配和仓库版本。回滚世代本身不会还原 Git 检出或选配文件。

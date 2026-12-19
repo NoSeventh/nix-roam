@@ -23,8 +23,5 @@
 
     # --- 5. 视频会议 ---
     pkgs-stable.mattermost-desktop
-
-    # --- 6. 排版 ---
-    pkgs-stable.texlivePackages.scheme-full
   ];
 }

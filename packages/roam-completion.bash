@@ -37,7 +37,7 @@ _roam()
 
     if [ -z "$sub" ]; then
         # 一级：子命令 + 帮助
-        list="switch status doctor rollback gc check update flake module mnt info help -h --help"
+        list="switch status doctor rollback gc size check update flake module mnt info help -h --help"
     else
         case "$sub" in
             switch | status | doctor | info | help)
@@ -60,6 +60,9 @@ _roam()
                 else
                     list="--dry-run --all --system --older-than"
                 fi
+                ;;
+            size)
+                list="--top"
                 ;;
             check)
                 list="--build x86_64-linux aarch64-linux"
@@ -91,6 +94,9 @@ _roam()
                     list="x86_64-linux aarch64-linux"
                 else
                     case "$msub" in
+                        migrate)
+                            list="--dry-run --keep-selection --host"
+                            ;;
                         init | list)
                             list="--host"
                             ;;
@@ -102,7 +108,7 @@ _roam()
                             list="--host $list"
                             ;;
                         *)
-                            list="init list enable disable --help"
+                            list="init list migrate enable disable --help"
                             ;;
                     esac
                 fi

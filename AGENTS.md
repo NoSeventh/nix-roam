@@ -58,19 +58,26 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   of desktop configuration. Do not duplicate packages, add clang beside gcc,
   or add bare Neovim beside Nixvim. Keep one Python environment where managed.
   Leave application-internal interpreters intact. Projects own their runtimes.
-  Retain uv and the C++ ROOT application. User binaries may be absent from
+  Keep GCC, Make, CMake, Ninja, GDB, pkg-config and uv in the base. Retain
+  C++ ROOT and Lean in `science`. Gate the ROOT alias on that selection.
+  Keep full TeX Live in `latex` and test actual PDF output. Android is
+  opt-in only. Do not infer selections from WSL, desktop or prior projects.
+  User binaries may be absent from
   sudo's secure_path.
 - `home/nixvim.nix` explicitly imports `home/nixvim/`. Preserve option, keymap,
   plugin and extra Lua ordering when moving configuration.
-- `modules/registry.json` v2 defines unique names and descriptions. Each entry
+- `modules/registry.json` v2 defines unique names and descriptions. The optional
+  group is for presentation only. Each entry
   has one corresponding `modules/<name>/home.nix` Home Manager module. JSON
   must be insensitive to indentation and field order. Nix consumes `fromJSON`,
   roam uses jq. Unknown names, invalid targets and mismatched local `host`
   fields must fail. `config.roam.selectedModules` is read-only.
 - `local.<system>.json` is ignored by Git. A present file is the complete
   selection. Absence means no optional modules. Keep `roam module init/list/enable/disable`
-  compatible with existing Linux files. Never overwrite real selections in
-  tests. See [docs/modules.md](docs/modules.md).
+  compatible with existing Linux files. Preserve the scenarios-v1 layout
+  marker across edits. Keep migration explicit, backed up and idempotent.
+  Guard upgrades from unmarked roam generations before HM's write boundary.
+  Never overwrite real selections in tests. See [docs/modules.md](docs/modules.md).
 - `mnt` uses direct SSHFS as the login user with startup verification. Keep
   strict host checking and non-interactive authentication. Status must identify
   SSHFS without touching the mount path or counting autofs as an SSHFS mount.

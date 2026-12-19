@@ -1,6 +1,8 @@
 # nix-roam
 
-用独立 Nix + Home Manager 在 **Linux 桌面和 WSL2** 上复用个人开发环境。默认安装命令行工具，图形应用、输入法和远程挂载按机器选装。发行版负责驱动、桌面会话和系统服务。
+用独立 Nix + Home Manager 在 **Linux 桌面和 WSL2** 上复用个人开发环境。默认提供通用开发环境，科研、专项开发、办公和桌面集成按需选装。发行版负责驱动、桌面会话和系统服务。
+
+**已有安装升级时**，请先在新版仓库根运行 `bash packages/roam.sh module migrate --dry-run`，核对后按[旧版 Linux 迁移](docs/bootstrap.md#旧版-linux-迁移)操作。没有选配文件的旧机器也需要迁移。新机跳过迁移。
 
 ## 新机安装
 
@@ -37,27 +39,37 @@ bash <(curl -fsSL https://gitee.com/qihaoxu/nix-roam/raw/master/bootstrap/bootst
 
 [安装模式、无 sudo 和旧入口](docs/bootstrap.md) · [安装失败与配置恢复](docs/troubleshooting.md) · [国内缓存和 npm](docs/mirrors.md)
 
-## 按机器选装
+## 按工作场景选装
 
-基础环境包含 Bash、Git、SSH、Nixvim、Helix、Starship、Fastfetch、GCC、Rust、Go、uv、C++ ROOT 和 Typst 等。参见 [CLI 软件包](packages/cli-dev.nix) 和 [工具配置](home/common.nix)。Node.js、Python 科学计算环境和 R 由项目或发行版提供。
+基础环境包含 Bash、Git、SSH、Nixvim、Helix、Starship、Fastfetch，以及 GCC、Make、CMake、Ninja、GDB、pkg-config 和 uv。完整清单见 [CLI 软件包](packages/cli-dev.nix) 和 [工具配置](home/common.nix)。项目专用运行时和 Python 依赖留给项目。
 
-只需要基础环境时可跳过本节。桌面端例如要启用输入法和终端，先备份原配置，再在仓库根运行以下命令。
+`roam module list` 按用途分组。下表每行都是独立示例，按需选择。没有自动预设，WSL2 和桌面共用同一基础环境。
+
+| 我要做什么 | 在仓库根运行 |
+|---|---|
+| 物理分析、数学证明和科研写作 | `roam module enable science writing` |
+| 使用 Autotools 和 Valgrind | `roam module enable cpp` |
+| 开发 Rust 或 Go 项目 | `roam module enable rust` 或 `roam module enable go` |
+| 编译 LaTeX 文档 | `roam module enable latex` |
+| 编辑办公文档、填写表单 | `roam module enable office` |
+| 在命令行使用 AI 工具 | `roam module enable agents-cli` |
+| 配置中文输入法和图形终端 | `roam module enable input-method terminals` |
+
+选择完成后先验证再激活。
 
 ```bash
-roam module enable input-method terminals
 roam check --build
 roam switch
 ```
 
-输入法默认使用 Fcitx5 + Rime 雾凇拼音的小鹤双拼，激活后注销重登。`roam module disable terminals` 可取消终端模块，下次切换后生效。其余选项和宿主要求见[全部 10 个模块](docs/modules.md)。
-
-选配只写入 Git 忽略的 `local.<架构>.json`。文件存在时以它为准，缺失时只加载基础环境。同架构的 WSL2 和桌面端请各用一份仓库，以便独立选择。
+`roam module disable <模块名>` 取消选择，下次切换生效。选配保存在 Git 忽略的 `local.<架构>.json` 中，同架构的不同机器请各用一份检出。首次启用输入法或终端前请备份已有配置。详见[全部场景与宿主要求](docs/modules.md)。
 
 ## 日常维护
 
 | 任务 | 在仓库根执行 |
 |---|---|
 | 取得仓库更新 | `git pull --ff-only` |
+| 比较已构建的默认和本机运行闭包 | `roam size`、`roam size --top` |
 | 只构建本机配置 | `roam check --build` |
 | 应用配置或模块改动 | `roam switch` |
 | 对比当前世代、诊断环境 | `roam status`、`roam doctor` |

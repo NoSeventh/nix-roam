@@ -144,4 +144,35 @@ for switch_target in x86_64-linux aarch64-linux; do
   expect_eq 'switch：守卫失败不调用 nh' "$out" ''
 done
 
+
+size_stub() (
+  set -e
+  cd "$REPO"
+  standalone_target() { echo x86_64-linux; }
+  git() { :; }
+  nix() {
+    case "$*" in
+      'eval --offline --no-update-lock-file --raw .#homeConfigurations.x86_64-linux.activationPackage.outPath') echo "$WORK/default" ;;
+      'eval --offline --no-update-lock-file --raw path:./.#homeConfigurations.x86_64-linux.activationPackage.outPath') echo "$WORK/local" ;;
+      "path-info --offline -S $WORK/default") echo "$WORK/default 1073741824" ;;
+      "path-info --offline -S $WORK/local") echo "$WORK/local 1610612736" ;;
+      "path-info --offline -rs $WORK/local") printf 'small 1\nlarge 3\n' ;;
+      *) exit 9 ;;
+    esac
+  }
+  cmd_size "$@"
+)
+mkdir "$WORK/default"
+out="$(size_stub 2>&1)"; rc=$?
+expect_rc 'size：缺本机产物不构建' 1 "$rc"
+expect_sub 'size：提示构建命令' "$out" 'roam check --build'
+mkdir "$WORK/local"
+out="$(size_stub --top)"; rc=$?
+expect_rc 'size：比较两个已有闭包' 0 "$rc"
+expect_sub 'size：按 GiB 展示差异' "$out" '差值 0.5'
+expect_sub 'size：按路径体积降序展示' "$out" 'large 3
+small 1'
+out="$(size_stub --bad 2>/dev/null)"; rc=$?
+expect_rc 'size：拒绝未知参数' 1 "$rc"
+
 finish_tests

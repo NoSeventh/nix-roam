@@ -173,3 +173,34 @@ cmd_doctor() (
   out "结果：$((fails)) 项失败 / ${warns} 项提醒；日志 ${log}"
   [ "$fails" -eq 0 ]
 )
+
+# 只查询已存在的激活包。传入 store 路径，避免 path-info 解析其他 flake。
+closure_bytes() {
+  local line
+  if [ ! -d "$1" ]; then
+    printf 'roam: 未找到构建产物 %s，请先运行 %s\n' "$1" "$2" >&2
+    return 1
+  fi
+  line="$(nix path-info --offline -S "$1")" || return 1
+  printf '%s\n' "${line##*[[:space:]]}"
+}
+
+cmd_size() {
+  local attr base selected baseline current
+  [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ "$1" = --top ]; } || die '用法：roam size [--top]'
+  repo_check
+  require_jq
+  git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die '比较入库默认值需要 Git 检出'
+  attr="$(host_attr)" || return 1
+  base="$(nix eval --offline --no-update-lock-file --raw ".#$attr.outPath")" || return 1
+  selected="$(nix eval --offline --no-update-lock-file --raw "path:./.#$attr.outPath")" || return 1
+  baseline="$(closure_bytes "$base" "nix build --no-link .#$attr")" || return 1
+  current="$(closure_bytes "$selected" 'roam check --build')" || return 1
+  jq -nr --argjson b "$baseline" --argjson c "$current" '
+    def gib: . / 1073741824 * 100 | round / 100;
+    "运行闭包（GiB）  默认 \($b|gib)  本机 \($c|gib)  差值 \(($c-$b)|gib)"'
+  if [ "${1:-}" = --top ]; then
+    echo '本机最大的 10 个单独 store 路径（NAR 字节）'
+    nix path-info --offline -rs "$selected" | sort -k2nr | sed -n '1,10p'
+  fi
+}
