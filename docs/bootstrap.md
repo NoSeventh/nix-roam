@@ -59,15 +59,17 @@
 
 ## 一次引导做什么
 
-1. 安装缺少的 Nix。
+1. 新机先暂存[首次安装前的配置](backup.md#新机首次安装)，再安装缺少的 Nix。
 2. 从 `meta.json` 配置[国内镜像与社区缓存](mirrors.md)。
 3. 可选输入 GitHub token。输入不回显，写入仓库外的 `~/.config/nix/github-access-tokens.conf`，权限为 `0600`。空输入或非交互运行会保留已有设置。
 4. 启用 flakes。遇到已托管的 `nix.conf` 符号链接时跳过追加。激活后的设置及可选 `!include` 由 [nix-cn.nix](../home/nix-cn.nix) 管理。
 5. 缺少 `home-manager` 命令时，用 `nix profile add` 安装本仓库锁定的 `homeConfigurations.<架构>.config.programs.home-manager.package`。已有命令会复用。
-6. 用 `nix build --no-link` 构建本机 `activationPackage`。第 5、6 步都禁止更新锁文件。从产物中取得 jq、GNU mv、Bash 和 env，用 jq 核对引导阶段解析的字段。此时尚未移动下列四个用户文件。
-7. 备份普通文件后执行 `home-manager switch -b backup --flake path:./.#<架构>`。最后在干净的 Bash 登录环境中检查 `nix` 是否可用。
+6. 用 `nix build --no-link` 构建本机 `activationPackage`。第 5、6 步都禁止更新锁文件。从产物中取得 jq、GNU mv、Bash 和 env，用 jq 核对引导阶段解析的字段。生成并校验首次安装的基线清单。此时尚未移动下列四个用户文件。
+7. 备份普通文件后执行 `home-manager switch -b backup --flake path:./.#<架构>`。首次激活成功后写入安装记录，最后在干净的 Bash 登录环境中检查 `nix` 是否可用。
 
 ### 备份与恢复
+
+[基线和手动快照](backup.md)保存在检出外，重复引导不会刷新基线。原有的同目录备份机制继续保留。
 
 脚本将 `~/.bashrc`、`~/.gitconfig`、`~/.ssh/config` 和 `~/.profile` 中的普通文件移到同目录的 `.bak-年月日-时分秒` 文件。跳过符号链接，遇到重名备份就停止。Home Manager 另用 `.backup` 处理其他冲突，例如 `~/.config/nix/nix.conf`。
 
@@ -75,7 +77,7 @@
 
 ### 激活后
 
-重开终端或执行 `exec bash -l`。Home Manager 管理 Bash，并通过 [session.nix](../home/session.nix) 和[路径排序](portability.md#命令由谁提供)让用户 profile 优先于常见系统目录。登录 shell 匹配或已有对应 rc 文件时，才会为 zsh、fish 追加会话加载段。请重开交互终端。fish 无 bass 时只加载 profile 路径。
+重开终端或执行 `exec bash -l`。Home Manager 管理 Bash，并通过 [session.nix](../home/session.nix) 和[路径排序](portability.md#命令由谁提供)让用户 profile 优先于常见系统目录。登录 shell 匹配或已有对应 rc 文件时，才会为 zsh、fish 追加会话加载段。新的加载段有成对的 nix-roam 标记，已有加载段和链接形式的 rc 文件不会被改写。请重开交互终端。fish 无 bass 时只加载 profile 路径。
 
 日常使用 [roam](roam.md)。若只需手动切换且已装好 Home Manager，在仓库根运行 `home-manager switch --flake path:./.#x86_64-linux`，ARM64 换成 `aarch64-linux`。
 

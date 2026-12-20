@@ -43,8 +43,8 @@ in
       *zsh) zsh_in_use=1 ;;
       *) [ -f "$HOME/.zshrc" ] && zsh_in_use=1 ;;
     esac
-    if [ "$zsh_in_use" = "1" ] && ! grep -qF 'hm-session-vars.sh' "$HOME/.zshrc" 2>/dev/null; then
-      if printf '\n# Home Manager session variables (appended by nix-roam; safe to remove)\nif [ -f "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" ]; then\n  . "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh"\nfi\n' >> "$HOME/.zshrc" 2>/dev/null; then
+    if [ "$zsh_in_use" = "1" ] && [ ! -L "$HOME/.zshrc" ] && ! grep -qF 'hm-session-vars.sh' "$HOME/.zshrc" 2>/dev/null; then
+      if printf '\n# >>> nix-roam session >>>\nif [ -f "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" ]; then\n  . "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh"\nfi\n# <<< nix-roam session <<<\n' >> "$HOME/.zshrc" 2>/dev/null; then
         echo "  ~/.zshrc: 已追加 Home Manager 会话环境加载（其余内容未改动）"
       else
         echo "  警告：无法写入 ~/.zshrc，zsh 会话将缺少 HM 环境变量" >&2
@@ -60,9 +60,9 @@ in
       *fish) fish_in_use=1 ;;
       *) [ -f "$FISH_CONFIG" ] && fish_in_use=1 ;;
     esac
-    if [ "$fish_in_use" = "1" ] && ! grep -qF 'hm-session-vars.sh' "$FISH_CONFIG" 2>/dev/null; then
+    if [ "$fish_in_use" = "1" ] && [ ! -L "$FISH_CONFIG" ] && ! grep -qF 'hm-session-vars.sh' "$FISH_CONFIG" 2>/dev/null; then
       mkdir -p "$(dirname "$FISH_CONFIG")"
-      if printf '\n# Home Manager session env (appended by nix-roam; safe to remove)\nif type -q bass\n  bass source $HOME/.nix-profile/etc/profile.d/hm-session-vars.sh\nelse\n  fish_add_path -g $HOME/.nix-profile/bin\nend\n' >> "$FISH_CONFIG" 2>/dev/null; then
+      if printf '\n# >>> nix-roam session >>>\nif type -q bass\n  bass source $HOME/.nix-profile/etc/profile.d/hm-session-vars.sh\nelse\n  fish_add_path -g $HOME/.nix-profile/bin\nend\n# <<< nix-roam session <<<\n' >> "$FISH_CONFIG" 2>/dev/null; then
         echo "  $FISH_CONFIG: 已追加 Home Manager 会话环境加载（bass 缺失时仅加 PATH）"
       else
         echo "  警告：无法写入 $FISH_CONFIG，fish 会话将缺少 HM 环境" >&2

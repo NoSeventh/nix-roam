@@ -2,7 +2,7 @@
 
 用独立 Nix + Home Manager 在 **Linux 桌面和 WSL2** 上复用个人开发环境。默认提供通用开发环境，科研、专项开发、办公和桌面集成按需选装。发行版负责驱动、桌面会话和系统服务。
 
-**已有安装升级时**，请先在新版仓库根运行 `bash packages/roam.sh module migrate --dry-run`，核对后按[旧版 Linux 迁移](docs/bootstrap.md#旧版-linux-迁移)操作。没有选配文件的旧机器也需要迁移。新机跳过迁移。
+**已有安装升级时**，可先在新版检出根运行 `bash packages/roam.sh backup --adopt --dry-run`，按[旧安装接管](docs/backup.md#已有安装)核对并保存配置。旧版模块迁移请运行 `bash packages/roam.sh module migrate --dry-run`，核对后按[旧版 Linux 迁移](docs/bootstrap.md#旧版-linux-迁移)操作。没有选配文件的旧机器也需要迁移。新机跳过迁移。
 
 ## 新机安装
 
@@ -24,7 +24,7 @@ bash bootstrap/bootstrap.sh
 
 登录用户不匹配时，默认入口会停止。建号、授予管理组权限和修改 WSL 默认用户均需[显式选择](docs/bootstrap.md#管理员选项)。全新安装 Nix 仍可能需要管理员权限。
 
-脚本安装缺少的 Nix 和 Home Manager，配置缓存并构建环境。GitHub token 提示可直接回车跳过。构建成功后才备份现有的 Bash、Git、SSH 和 profile 普通文件并激活。完成后**重开终端**，检查原先的 SSH 主机配置是否需要合并。
+新机首次引导会自动保存[原始配置基线](docs/backup.md#新机首次安装)。脚本安装缺少的 Nix 和 Home Manager，配置缓存并构建环境。GitHub token 提示可直接回车跳过。构建成功后才备份现有的 Bash、Git、SSH 和 profile 普通文件并激活。完成后**重开终端**，检查原先的 SSH 主机配置是否需要合并。
 
 ```bash
 cd ~/nix-roam
@@ -79,10 +79,12 @@ roam switch
 | 对照当前与发行版工具 | `roam doctor --path gcc ssh git` |
 | 临时使用宿主命令或 Bash | `roam native gcc --version`、`roam native`，用 `exit` 返回 |
 | 查看历史、回到上一份不同的配置 | `roam rollback --list`、`roam rollback` |
+| [预览和备份本机配置](docs/backup.md) | `roam backup --dry-run`、`roam backup` |
+| 查看和校验备份 | `roam backup --list`、`roam backup --verify` |
 | 预览清理旧世代 | `roam gc --dry-run` |
 | 查阅依赖、更新指定输入 | `roam flake --all`、`roam update nixpkgs nixvim` |
 
-`roam update` 会改动 `flake.lock`，请检查差异、验证后单独提交。`roam gc` 默认使用 14 天的保留期限，删除的世代无法直接回滚。单用户 Nix 只用普通清理，`--system` 仅供管理员维护的多用户安装使用。`native`、`doctor --path`、`info`、`rollback`、`gc` 和 `mnt` 可在仓库外使用。详见 [roam 命令手册](docs/roam.md)。
+`roam update` 会改动 `flake.lock`，请检查差异、验证后单独提交。`roam gc` 默认使用 14 天的保留期限，删除的世代无法直接回滚。单用户 Nix 只用普通清理，`--system` 仅供管理员维护的多用户安装使用。列出和校验备份、`native`、`doctor --path`、`info`、`rollback`、`gc` 和 `mnt` 可在仓库外使用。详见 [roam 命令手册](docs/roam.md)。
 
 ## 维护与验证
 

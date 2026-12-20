@@ -8,6 +8,10 @@ roam_lib_dir="${ROAM_LIB_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/roam
 # shellcheck source=/dev/null
 source "$roam_lib_dir/core.sh"
 # shellcheck source=/dev/null
+source "$roam_lib_dir/lifecycle.sh"
+# shellcheck source=/dev/null
+source "$roam_lib_dir/backup.sh"
+# shellcheck source=/dev/null
 source "$roam_lib_dir/native.sh"
 # shellcheck source=/dev/null
 source "$roam_lib_dir/generations.sh"
@@ -37,6 +41,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     shift
   fi
   case "$cmd" in
+    backup) cmd_backup "$@" ;;
     switch) cmd_switch "$@" ;;
     status) cmd_status "$@" ;;
     doctor) cmd_doctor "$@" ;;

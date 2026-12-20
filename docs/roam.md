@@ -24,6 +24,10 @@ nh home switch --diff always --configuration x86_64-linux path:./.
 
 默认日志目录为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`，切换、体检、回滚和挂载操作各自记录日志。
 
+## 配置备份
+
+在检出根用 `roam backup --dry-run` 预览，再用 `roam backup` 保存快照。首次接管旧机器请先阅读[备份与接管说明](backup.md)。`roam backup --list` 和 `roam backup --verify` 可在仓库外运行。备份不激活配置，世代回滚仍使用 `roam rollback`。
+
 ## 使用发行版工具
 
 以下命令可以在任意目录执行，直接从检出使用时把 `roam` 换成 `bash packages/roam.sh`。

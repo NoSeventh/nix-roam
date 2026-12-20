@@ -29,7 +29,7 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
 - `roam` is the maintenance entry. Do not restore `hms` or `nrs` aliases.
   Keep the login-user guard before `nh home switch --diff always --configuration <system> path:./.`.
   Commands touching the repository require its root. `rollback`, `gc`, `mnt`,
-  `info`, `native` and `doctor --path` work outside it. Native commands use
+  `info`, `native`, `doctor --path`, `backup --list` and `backup --verify` work outside it. Native commands use
   host bin/sbin directories and a fresh environment. Never execute inspected
   programs in `doctor --path`. See [docs/roam.md](docs/roam.md).
 - Build without activation using `nix build --no-link path:./.#homeConfigurations.x86_64-linux.activationPackage`
@@ -112,6 +112,12 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   Require separate `--grant-admin` and `--wsl-default` flags for group and
   WSL changes. Resolve privileged tools using the host PATH. Never change
   ownership of an existing /nix or take over a pre-existing home directory.
+- Capture the original user files in a private transaction before installing
+  Nix or editing user settings. Seal the baseline once after building, before
+  moving dotfiles. Record installation only after activation. Keep snapshots
+  outside the checkout and store. Never follow saved symlinks or treat legacy
+  backup candidates as originals. Adoption is explicit and idempotent. See
+  [backup](docs/backup.md).
 - Keep logging under the state directory and preserve backup and symlink guards.
   Install a missing Home Manager CLI from the locked home configuration.
   Build the activation package before moving dotfiles. On failure only restore
@@ -141,6 +147,10 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   `lib/checks.nix` to check
   input-method-defaults, selection-metadata, shellcheck-scripts and
   roam-unit-tests, including every command library file.
+- `tests/run-all.sh` includes backup and host safety fixtures. The optional
+  `bash tests/lifecycle.sh` uses a Git HEAD archive, isolated HOME and store
+  overlay, read-only host, cached dependencies and no network. Never fall
+  back to activation in the real HOME.
 - CI evaluates both default Linux outputs and builds x86_64. The separate
   `bash tests/linux-matrix.sh --build` integration test uses an isolated Git
   HEAD snapshot, tests the default profile in isolation via `tests/profile-tools.sh`,

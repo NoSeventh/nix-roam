@@ -37,9 +37,12 @@ _roam()
 
     if [ -z "$sub" ]; then
         # 一级：子命令 + 帮助
-        list="switch status doctor rollback gc size check update flake module mnt native info help -h --help"
+        list="switch status doctor backup rollback gc size check update flake module mnt native info help -h --help"
     else
         case "$sub" in
+            backup)
+                list="--dry-run --adopt --list --verify --help"
+                ;;
             doctor)
                 list="--offline --path"
                 ;;

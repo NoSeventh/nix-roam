@@ -87,10 +87,14 @@ cd "$REPO_ROOT"
 source "$REPO_ROOT/bootstrap/user.sh"
 # shellcheck source=/dev/null
 source "$REPO_ROOT/bootstrap/nix.sh"
+# shellcheck source=/dev/null
+source "$REPO_ROOT/packages/roam/lifecycle.sh"
+# shellcheck source=/dev/null
+source "$REPO_ROOT/packages/roam/backup.sh"
 
 [ -f flake.lock ] || { echo '错误：缺少 flake.lock，请检查仓库是否完整。' >&2; exit 1; }
 # 预检及首次安装前无需 jq 或 Git。拿到激活产物后再用锁定的 jq 核对。
-for cmd in id sed grep df date mkdir tee cat; do
+for cmd in id sed grep df date mkdir tee cat stat readlink sha256sum rmdir; do
   have "$cmd" || { echo "错误：引导需要 $cmd，请先准备基本命令。" >&2; exit 1; }
 done
 meta_field() {
@@ -123,6 +127,7 @@ if [ "$WSL_DEFAULT" = true ] && [ "$platform" != WSL2 ]; then
   exit 2
 fi
 validate_user_request
+life_init "$FLAKE_TARGET"
 
 # 当前 shell 可能还没有加载用户或 daemon 的 profile。
 for nix_bin in "$HOME/.nix-profile/bin" /nix/var/nix/profiles/default/bin; do
@@ -169,7 +174,7 @@ fi
 
 TS="$(date +%Y%m%d-%H%M%S)"
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam"
-mkdir -p "$LOG_DIR"
+(umask 077; mkdir -p "$LOG_DIR")
 LOG_FILE="$LOG_DIR/linux-$TS.log"
 exec > >(tee -a "$LOG_FILE") 2>&1
 log "运行日志：$LOG_FILE"
@@ -187,6 +192,7 @@ restore_dotfiles() {
       echo "未覆盖 $f，原文件保留在 $backup" >&2
     fi
   done
+  life_unlock
   echo "安装未完成，请检查 $LOG_FILE 及 Home Manager 世代。" >&2
   exit "$rc"
 }
@@ -194,6 +200,8 @@ restore_dotfiles() {
 # 各步骤直接调用，保留 errexit 和备份期间的 EXIT 恢复。
 if [ "$CREATE_USER" = true ]; then prepare_user "$mode"; fi
 confirm_install_mode "$mode"
+life_lock
+life_before_install
 install_nix
 configure_cache
 configure_github_token
@@ -206,7 +214,7 @@ home_ref="path:./.#homeConfigurations.${FLAKE_TARGET}"
 if ! have home-manager; then
   nix profile add --no-update-lock-file "$home_ref.config.programs.home-manager.package" || {
     rc=$?
-    echo "Home Manager 安装失败，尚未备份用户文件。日志 $LOG_FILE" >&2
+    echo "Home Manager 安装失败，尚未移动用户文件。日志 $LOG_FILE" >&2
     exit "$rc"
   }
 fi
@@ -215,7 +223,7 @@ have home-manager || { echo "错误：home-manager 安装失败。" >&2; exit 1;
 log "6/7 构建 $FLAKE_TARGET（尚未移动用户文件）"
 activation="$(nix build --no-link --no-update-lock-file --print-out-paths "$home_ref.activationPackage")" || {
   rc=$?
-  echo "构建失败，尚未备份用户文件。日志 $LOG_FILE" >&2
+  echo "构建失败，尚未移动用户文件。日志 $LOG_FILE" >&2
   exit "$rc"
 }
 
@@ -231,6 +239,7 @@ jq -se --arg name "$FLAKE_USER" --arg home "$EXPECTED_HOME" --arg caches "$TRUST
     and .substituters == $caches and .nixCommunityCachixKey == $key)
   ' meta.json >/dev/null || { echo '错误：meta.json 与引导参数不一致，未移动用户配置。' >&2; exit 1; }
 
+backup_finish_initial "$activation"
 log "7/7 备份并激活 $FLAKE_TARGET"
 moved=()
 trap restore_dotfiles EXIT
@@ -251,6 +260,8 @@ for f in "${DOTFILES[@]}"; do
 done
 home-manager switch -b backup --flake "path:./.#${FLAKE_TARGET}"
 trap - EXIT HUP INT TERM
+trap life_unlock EXIT
+backup_after_install "$activation"
 
 # 激活后自检（fail-loud）：HM 接管 bash 登录链后，单用户安装在用户 dotfile 里写下的
 # PATH 钩子会随之失效 —— session.nix 的 home.sessionPath 负责补上；此处用

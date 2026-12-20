@@ -9,6 +9,8 @@ export CLONE_DIR="$work/repo" FIXTURE="$work"
 bin="$work/bin"
 entry="$CLONE_DIR/bootstrap/bootstrap.sh"
 mkdir -p "$CLONE_DIR/bootstrap" "$bin" "$work/nix" "$HOME/.ssh"
+mkdir -p "$CLONE_DIR/packages/roam"
+cp "$repo"/packages/roam/{backup,lifecycle}.sh "$CLONE_DIR/packages/roam/"
 touch "$CLONE_DIR/flake.nix" "$CLONE_DIR/flake.lock"
 for name in bootstrap linux user nix; do
   sed -e "s|/usr/sbin:/usr/bin:/sbin:/bin|$bin|g" -e "s|/etc/wsl.conf|$work/etc/wsl.conf|g" \
@@ -19,7 +21,7 @@ for name in bootstrap linux user nix; do
 done
 # The host has no jq. Only the built Home Manager profile provides it.
 jq --arg dir "$HOME" '.homeDirectory=$dir' "$repo/tests/fixtures/meta-good/meta.json" > "$CLONE_DIR/meta.json"
-for cmd in cat cp df dirname grep head ln mkdir mv sed tee; do
+for cmd in cat cp df dirname grep head ln mkdir mv sed tee stat readlink sha256sum rmdir; do
   ln -s "$(command -v "$cmd")" "$bin/$cmd"
 done
 ln -s "$BASH" "$bin/bash"
@@ -27,7 +29,7 @@ ln -s "$BASH" "$bin/sh"
 ln -s "$BASH" "$bin/tar"
 profile="$work/generation/home-path/bin"
 mkdir -p "$profile"
-ln -s "$(command -v jq)" "$profile/jq"
+for cmd in jq mktemp rm find; do ln -s "$(command -v "$cmd")" "$profile/$cmd"; done
 ln -s "$(command -v mv)" "$profile/mv"
 ln -s "$BASH" "$profile/bash"
 stub() {
@@ -230,7 +232,12 @@ mv "$work/orig-meta" "$CLONE_DIR/meta.json"
 
 # Installer, CLI and pre-build must all precede moving any files.
 export ORIGINAL=yes
+state="$XDG_STATE_HOME/nix-roam"
 FAIL_AT=profile run_case 41 "$entry"
+test -f "$state/transactions/initial/complete"
+test ! -e "$state/installation.json"
+test ! -e "$state/transactions/writer.lock"
+grep -qx original "$state/transactions/initial/files/0"
 grep -qx 'curl -fsSL https://nixos.org/nix/install' "$TRACE"
 grep -Fxq 'nix profile add --no-update-lock-file path:./.#homeConfigurations.x86_64-linux.config.programs.home-manager.package' "$TRACE"
 FAIL_AT=build run_case 42 "$entry"
@@ -244,7 +251,15 @@ run_case 1 "$entry"
 grep -qx original "$HOME/.bashrc"
 grep -qx prior "$HOME/.ssh/config.bak-stamp"
 rm "$HOME/.ssh/config.bak-stamp"
+manifest="$state/baseline/manifest.json"
+jq -e '.kind=="baseline" and .hadNix==false and .hadHomeManager==false and
+  any(.files[]; .path==".config/nix/nix.conf" and .type=="absent") and
+  any(.files[]; .path==".gitconfig" and .type=="link")' "$manifest" >/dev/null
+cmp "$HOME/.bashrc" "$state/baseline/files/0"
+cp "$manifest" "$work/baseline-copy"
 FAIL_AT=switch run_case 43 "$entry"
+test ! -e "$state/installation.json"
+test ! -e "$state/transactions/writer.lock"
 for f in .bashrc .profile .ssh/config; do
   grep -qx original "$HOME/$f"
   [ ! -e "$HOME/$f.bak-stamp" ]
@@ -258,6 +273,8 @@ grep -qx original "$HOME/.bashrc.bak-stamp"
 unset ORIGINAL
 rm "$HOME/.bashrc"
 FAIL_AT=login run_case 1 "$entry"
+jq -e '.origin=="baseline" and .reference=="baseline"' "$state/installation.json" >/dev/null
+cp "$state/installation.json" "$work/installation-copy"
 [ ! -e "$HOME/.ssh/config" ]
 grep -qx original "$HOME/.ssh/config.bak-stamp"
 [ -L "$HOME/.gitconfig" ]
@@ -348,7 +365,7 @@ stub "$bin/tar" <<'EOF'
 [ "$*" = "-xz -C $CLONE_DIR --strip-components=1" ]
 read -r data
 [ "$data" = fixture ]
-cp -R "$FIXTURE/repo/bootstrap" "$FIXTURE/repo/"{meta.json,flake.nix,flake.lock} "$CLONE_DIR/"
+cp -R "$FIXTURE/repo/bootstrap" "$FIXTURE/repo/packages" "$FIXTURE/repo/"{meta.json,flake.nix,flake.lock} "$CLONE_DIR/"
 EOF
 CLONE_DIR="$work/archive" run_case 0 "$work/raw/bootstrap.sh"
 grep -Fq '/archive/master.tar.gz' "$TRACE"
@@ -361,7 +378,7 @@ run_case 1 "$work/raw/bootstrap.sh" --check
 [ ! -s "$TRACE" ]
 run_case 0 "$work/raw/bootstrap.sh"
 grep -Fxq 'hm switch -b backup --flake path:./.#x86_64-linux' "$TRACE"
-ARCH=aarch64 run_case 0 "$work/raw/linux.sh" aarch64-linux
+XDG_STATE_HOME="$work/arm-state" ARCH=aarch64 run_case 0 "$work/raw/linux.sh" aarch64-linux
 grep -Fxq 'hm switch -b backup --flake path:./.#aarch64-linux' "$TRACE"
 # Remote compatibility entry forwards the explicit daemon option.
 MODE=multi run_case 0 "$work/raw/linux.sh" --configure-daemon
@@ -387,4 +404,6 @@ grep -Fxq 'sudo -v' "$TRACE"
 grep -Fxq 'curl -fsSL https://install.determinate.systems/nix' "$TRACE"
 grep -Fxq '!include nix.custom.conf' "$work/etc/nix/nix.conf"
 if grep -q wrong-sudo "$TRACE"; then exit 1; fi
+cmp "$work/baseline-copy" "$manifest"
+cmp "$work/installation-copy" "$state/installation.json"
 echo "bootstrap-flow: $count passed, 0 failed"
