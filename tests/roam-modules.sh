@@ -60,6 +60,7 @@ MOD_SEED_FILE="$(mktemp)" || exit 1
 modr() { # 参数 = cmd_module 的参数；种子内容经 MOD_SEED_FILE 传给 nix 桩
   (
     cd "$MODDIR" || exit 1
+    export XDG_STATE_HOME="$WORK/module-state"
     ROAM_REGISTRY_PATH="$FIX/registry-good.json"
     ROAM_LOCAL_DIR="$MODDIR"
     export ROAM_REGISTRY_PATH ROAM_LOCAL_DIR

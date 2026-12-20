@@ -4,11 +4,11 @@ set -euo pipefail
 export PATH="${1:?pass an activation package}/home-path/bin"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-export HOME="$work"
-mkdir "$work/modules"
-cp meta.json flake.nix flake.lock "$work/"
-cp modules/registry.json "$work/modules/"
-cd "$work"
+export HOME="$work" XDG_STATE_HOME="$work/state"
+mkdir -p "$work/repo/modules"
+cp meta.json flake.nix flake.lock "$work/repo/"
+cp modules/registry.json "$work/repo/modules/"
+cd "$work/repo"
 for cmd in bash awk grep sed diff tar gzip xz zip unzip ssh ssh-keygen find xargs \
   findmnt mountpoint flock env mktemp mv; do
   test -x "$PATH/$cmd" || { echo "Missing profile tool $cmd" >&2; exit 1; }

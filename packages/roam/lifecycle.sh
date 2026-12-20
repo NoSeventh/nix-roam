@@ -29,6 +29,7 @@ life_init() {
   life_root="${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam"
   life_tx="$life_root/transactions"
   life_install="$life_root/installation.json"
+  life_pending="$life_tx/restore.pending"
   life_path "$life_root"
   case "$life_root/" in
     /nix/store/*) life_error '拒绝写入 Nix store' ;;
@@ -62,6 +63,9 @@ life_lock() {
   (umask 077; mkdir "$life_tx/writer.lock" 2>/dev/null) ||
     life_error "备份写入锁已存在。请确认无其他写入进程后核对 $life_tx/writer.lock"
   trap life_unlock EXIT
+  if [ "${1:-}" != recovery ] && life_present "$life_pending"; then
+    life_error '有未完成的恢复。请先运行 roam restore --resume --dry-run 或 roam restore --cancel'
+  fi
 }
 
 life_unlock() { rmdir "$life_tx/writer.lock"; }
@@ -102,10 +106,17 @@ life_loader() {
   echo -
 }
 
+life_sensitive() {
+  local rc=0
+  grep -Eq '^[[:space:]]*((extra-)?access-tokens|(export[[:space:]]+)?(GH_TOKEN|GITHUB_TOKEN))[[:space:]]*=|^-----BEGIN .*PRIVATE KEY-----' "$1" || rc=$?
+  [ "$rc" -le 1 ] || life_error '无法检查文件中的敏感字段'
+  [ "$rc" = 0 ]
+}
+
 # Keys and blob numbers are separate. A path from disk is never used as a
 # destination. Scope and name are informational, not shell instructions.
 life_capture() {
-  local scope="$1" name="$2" src="$3" kind mode=- digest=- loader=- rc
+  local scope="$1" name="$2" src="$3" kind mode=- digest=- loader=-
   local blob="$life_stage/files/$life_count"
   life_path "${src%/*}"
   if [ -L "$src" ]; then kind='link'
@@ -113,12 +124,9 @@ life_capture() {
   elif [ -d "$src" ]; then kind=directory
   elif [ -f "$src" ]; then
     kind='file'
-    if grep -Eq '^[[:space:]]*((extra-)?access-tokens|(export[[:space:]]+)?(GH_TOKEN|GITHUB_TOKEN))[[:space:]]*=|^-----BEGIN .*PRIVATE KEY-----' "$src"; then
+    if life_sensitive "$src"; then
       kind=excluded
       if [ "$life_preview" = false ]; then echo "发现敏感字段，未复制 $name 的内容" >&2; fi
-    else
-      rc=$?
-      [ "$rc" = 1 ] || life_error "无法读取 $name"
     fi
     case "$name" in
       .zshrc|.config/fish/config.fish) loader="$(life_loader "$src")" ;;

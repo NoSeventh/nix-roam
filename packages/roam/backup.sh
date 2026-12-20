@@ -195,10 +195,33 @@ backup_read() {
   fi
 }
 
+# Caller holds the shared writer lock unless this is a read-only preview.
+# Return the verified snapshot ID to the caller, including pre-restore saves.
+backup_create() {
+  local action="$1" active="$2" life_preview="$3" life_stage='' life_count=0 dest
+  if [ "$life_preview" = true ]; then
+    life_fixed
+  else
+    if [ "$action" = adopted ] && life_present "$life_install"; then life_error "安装记录已更新，请重新预览"; fi
+    mkdir -p "$life_root/snapshots"
+    life_private "$life_root/snapshots" 700
+    life_stage="$(mktemp -d "$life_tx/$(date +%Y%m%d-%H%M%S).XXXXXXXX")"
+    life_start
+  fi
+  backup_inventory "$active"
+  if [ "$action" = adopted ]; then backup_history; fi
+  if [ "$life_preview" = true ]; then echo '预览结束，未写入文件。'; return 0; fi
+  [ "$active" = "$(life_generation)" ] || life_error '备份期间激活世代发生变化，未发布快照，请重试'
+  snapshot_id="${life_stage##*/}"
+  dest="$life_root/snapshots/$snapshot_id"
+  backup_publish "$action" "$snapshot_id" "$active" "$dest"
+  if [ "$action" = adopted ]; then backup_install_record "$dest" "$active"; fi
+}
+
 cmd_backup() (
   set -eu
   umask 077
-  local action=snapshot want='' life_preview=false life_stage='' life_count=0 active id dest
+  local action=snapshot want='' life_preview=false active snapshot_id
   case "${1:-}" in
     --help|-h) echo '用法：roam backup [--dry-run] [--adopt] | --list | --verify [编号]'; return 0 ;;
     --list) action=list; shift ;;
@@ -233,24 +256,8 @@ cmd_backup() (
     [ -n "$active" ] && [ -x "$active/home-path/bin/roam" ] || life_error '未识别到已激活的旧版 nix-roam'
     echo '旧版接管仅记录当前状态。candidate 为待核对的历史文件，安装前状态未知。'
   fi
-  if [ "$life_preview" = true ]; then
-    life_fixed
-  else
-    life_lock
-    if [ "$action" = adopted ] && life_present "$life_install"; then life_error "安装记录已更新，请重新预览"; fi
-    mkdir -p "$life_root/snapshots"
-    life_private "$life_root/snapshots" 700
-    life_stage="$(mktemp -d "$life_tx/$(date +%Y%m%d-%H%M%S).XXXXXXXX")"
-    life_start
-  fi
-  backup_inventory "$active"
-  if [ "$action" = adopted ]; then backup_history; fi
-  if [ "$life_preview" = true ]; then echo '预览结束，未写入文件。'; return 0; fi
-  [ "$active" = "$(life_generation)" ] || life_error '备份期间激活世代发生变化，未发布快照，请重试'
-  id="${life_stage##*/}"
-  dest="$life_root/snapshots/$id"
-  backup_publish "$action" "$id" "$active" "$dest"
-  if [ "$action" = adopted ]; then backup_install_record "$dest" "$active"; fi
+  if [ "$life_preview" = false ]; then life_lock; fi
+  backup_create "$action" "$active" "$life_preview"
 )
 
 backup_after_install() {

@@ -8,7 +8,8 @@ trap 'echo "host-safety: failed at line $LINENO" >&2' ERR
 export HOME="$work/home" XDG_STATE_HOME="$work/state"
 mkdir -p "$HOME" "$work/repo" "$work/other"
 cd "$work/repo"
-cp "$repo/flake.lock" "$repo/meta.json" .
+cp "$repo/flake.lock" .
+jq --arg name "$(id -un)" '.username=$name' "$repo/meta.json" > meta.json
 touch flake.nix
 state="$XDG_STATE_HOME/nix-roam"
 count=0
@@ -47,6 +48,73 @@ mkfifo "$HOME/.bashrc"
 reject
 [ ! -e "$state/transactions/writer.lock" ]
 rm "$HOME/.bashrc"
+
+# Even a rewritten digest must not make an arbitrary home path writable.
+cli="$repo/packages/roam.sh"
+echo shell > "$HOME/.bashrc"
+mkdir "$HOME/.ssh"
+echo original > "$HOME/.ssh/config"
+bash "$cli" backup >/dev/null
+snap="$(bash "$cli" backup --list | cut -f1)"
+dir="$state/snapshots/$snap"
+manifest="$dir/manifest.json"
+cp "$manifest" "$work/pristine"
+rm "$HOME/.bashrc" "$HOME/.ssh/config"
+reject_restore() {
+  if bash "$cli" restore "$snap" --yes "$@" > "$work/report" 2>&1; then
+    echo "unexpected restore success: $*" >&2
+    exit 1
+  fi
+  test ! -e "$state/transactions/restore.pending"
+  test ! -e "$HOME/.ssh/config"
+  test ! -e "$HOME/.ssh/authorized_keys"
+  count=$((count+1))
+}
+for mutation in '.uid += 1' '.home = "/another"' '.host = "other"' \
+  '.files[0].path="../outside"' '.files[0].path=".ssh/authorized_keys"' \
+  '.files[0].mode="4755"' '.files[0].scope="repo"' '.files[0].blob=500'; do
+  jq "$mutation" "$work/pristine" > "$manifest"
+  sha256sum < "$manifest" | cut -d' ' -f1 > "$dir/manifest.sha256"
+  reject_restore
+  test ! -e "$HOME/.bashrc"
+done
+cat "$work/pristine" > "$manifest"
+sha256sum < "$manifest" | cut -d' ' -f1 > "$dir/manifest.sha256"
+mv "$dir/files/0" "$work/blob"
+ln -s "$work/blob" "$dir/files/0"
+reject_restore
+rm "$dir/files/0"
+mv "$work/blob" "$dir/files/0"
+rmdir "$HOME/.ssh"
+ln -s "$work/other" "$HOME/.ssh"
+reject_restore
+test ! -e "$work/other/config"
+rm "$HOME/.ssh"
+echo untouched > "$work/other/file"
+ln -s "$work/other/file" "$HOME/.bashrc"
+reject_restore --replace .bashrc
+test -L "$HOME/.bashrc"
+rm "$HOME/.bashrc"
+ln "$work/other/file" "$HOME/.bashrc"
+reject_restore --replace .bashrc
+grep -qx untouched "$work/other/file"
+rm "$HOME/.bashrc"
+echo 'export GH_TOKEN=do-not-log' > "$HOME/.bashrc"
+reject_restore --replace .bashrc
+if grep -q do-not-log "$work/report"; then exit 1; fi
+rm "$HOME/.bashrc"
+# Still managed even when the corresponding user link has been removed.
+gen="$work/generation"
+mkdir -p "$gen/home-files" "$XDG_STATE_HOME/home-manager/gcroots"
+touch "$gen/home-files/.bashrc"
+ln -s "$gen" "$XDG_STATE_HOME/home-manager/gcroots/current-home"
+reject_restore --replace .bashrc
+test ! -e "$HOME/.bashrc"
+rm "$XDG_STATE_HOME/home-manager/gcroots/current-home"
+mkdir "$state/transactions/writer.lock"
+reject_restore
+rmdir "$state/transactions/writer.lock"
+[ "$(bash "$cli" backup --list | wc -l)" = 1 ]
 
 # Early staging needs no jq and must never replace an interrupted baseline.
 # shellcheck source=/dev/null

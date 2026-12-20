@@ -13,6 +13,8 @@ usage() {
   native [命令 [参数...]]    临时使用宿主工具，默认启动干净的 Bash
   backup [--dry-run] [--adopt]  备份配置或接管旧安装，历史文件保留为候选
   backup --list | --verify [编号]  列出或校验备份（无需仓库）
+  restore 编号 [--dry-run] [--replace 相对路径] [--yes]  恢复缺失配置，替换需点名
+  restore --list | --resume | --cancel  查看备份、继续或结束未完成的恢复
   rollback [N|--list]
                      回滚：重激活旧世代（缺省=上一个内容不同的世代，
                      y/N 确认、--yes 跳过、--list 只列；更深的回退用显式世代号）

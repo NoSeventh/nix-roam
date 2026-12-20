@@ -48,8 +48,30 @@ for f in "$HOME/.zshrc" "$HOME/.config/fish/config.fish"; do
   test "$(grep -c '# >>> nix-roam session >>>' "$f")" = 1
   test "$(grep -c '# <<< nix-roam session <<<' "$f")" = 1
 done
+# Exercise the installed command, not a sourced checkout library.
+roam restore baseline --dry-run
+if roam restore baseline --replace .bashrc --yes; then exit 1; fi
+test -L "$HOME/.bashrc"
+before="$(readlink "$HOME/.bashrc")"
+arch="$(uname -m)-linux"
+if [ "$arch" = arm64-linux ]; then arch=aarch64-linux; fi
+file="local.$arch.json"
+printf '{"host":"%s","layout":"scenarios-v1","modules":[]}\n' "$arch" > "$file"
+echo '#recover' > "$HOME/.bash_login"
 roam backup --dry-run
 roam backup
+id="$(roam restore --list | awk '$2=="snapshot" {print $1}')"
+rm "$HOME/.bash_login"
+echo '{"modules":["rust"]}' > "$file"
+roam restore "$id" --dry-run
+test ! -e "$HOME/.bash_login"
+roam restore "$id" --replace "$file" --yes
+grep -qx '#recover' "$HOME/.bash_login"
+jq -e '.modules==[] and .layout=="scenarios-v1"' "$file" >/dev/null
+test "$(readlink "$HOME/.bashrc")" = "$before"
+test "$(roam restore --list | wc -l)" = 3
+roam restore "$id" --yes
+test "$(roam restore --list | wc -l)" = 3
 roam switch
 roam backup --adopt
 cd "$HOME"

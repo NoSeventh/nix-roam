@@ -162,6 +162,7 @@ done
 # 对两个 Linux 输出均检查登录用户、选配视图、参数与退出码。
 switch_stub() (
   cd "$FIX/meta-good" || exit 9
+  export XDG_STATE_HOME="$WORK/switch-state"
   repo_check() { :; }
   standalone_target() { printf '%s' "$switch_target"; }
   id() { printf '%s' "$login_user"; }

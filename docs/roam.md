@@ -28,6 +28,10 @@ nh home switch --diff always --configuration x86_64-linux path:./.
 
 在检出根用 `roam backup --dry-run` 预览，再用 `roam backup` 保存快照。首次接管旧机器请先阅读[备份与接管说明](backup.md)。`roam backup --list` 和 `roam backup --verify` 可在仓库外运行。备份不激活配置，世代回滚仍使用 `roam rollback`。
 
+## 恢复配置
+
+`roam restore --list` 可在任意目录列出可用备份。使用 `roam restore <编号> --dry-run` 预览，确认后运行 `roam restore <编号>`。已有改动默认保留，实际执行后仍有冲突返回 2。需要替换、继续中断的恢复或取消时，请看[恢复规则](backup.md#从备份恢复配置)。Home Manager 托管的文件仍由世代管理。
+
 ## 使用发行版工具
 
 以下命令可以在任意目录执行，直接从检出使用时把 `roam` 换成 `bash packages/roam.sh`。

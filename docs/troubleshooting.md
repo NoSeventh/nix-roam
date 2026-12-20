@@ -30,6 +30,8 @@ ls -lt "${XDG_STATE_HOME:-$HOME/.local/state}"/nix-roam/linux-*.log
 
 遇到暂存校验失败、目录权限异常或写入锁残留时，先保留原始文件和状态目录，按[中断与排障](backup.md#中断与排障)检查。旧机器没有基线时可预览接管，缺失的原件无法自动推断。
 
+若提示有未完成的恢复，回到发起恢复的检出，执行 `roam restore --resume --dry-run`。核对计划后用 `roam restore --resume` 继续，或用 `roam restore --cancel` 放弃剩余步骤。已写入的项目会保留，详见[安全快照与中断续做](backup.md#安全快照与中断续做)。
+
 ## 宿主命令和清理
 
 怀疑工具版本混用时，用 `roam doctor --path gcc ssh tar` 查看来源，再用 `roam native gcc --version` 对照。若 `roam gc --system` 拒绝执行，请先核对是否为单用户安装。单用户使用 `roam gc --dry-run`，多用户请管理员检查[系统清理条件](roam.md#世代管理)。避免给整条 `roam` 命令加 sudo。

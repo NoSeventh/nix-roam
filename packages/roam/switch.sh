@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sourced by packages/roam.sh; globals are shared across command files.
 # shellcheck disable=SC2034
-cmd_switch() {
+cmd_switch() (
   local target u
   repo_check
   u="$(meta_username)"
@@ -13,5 +13,7 @@ cmd_switch() {
   # nh 4.4.2 把裸 .#attr 解析成 packages.<system>.<attr> 简写而非 homeConfigurations
   # 属性，须用 --configuration 显式点名 + 位置参数传 flake（nh 上游 master 已改，
   # 以锁定 nixpkgs 的实际行为为准）。path:./. 引用 = 含本机 local 选配的视图。
+  life_init "$target"
+  life_lock
   run_logged switch nh home switch --diff always --configuration "$target" path:./. "$@"
-}
+)

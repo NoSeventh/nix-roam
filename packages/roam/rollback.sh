@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sourced by packages/roam.sh; globals are shared across command files.
 # shellcheck disable=SC2034
-cmd_rollback() {
+cmd_rollback() (
   local want='' list=false yes=false i target_idx total seg_cur seg_tgt log rc answer
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -64,6 +64,8 @@ cmd_rollback() {
         ;;
     esac
   fi
+  life_init "$(standalone_target)" read
+  life_lock
   log="$(new_log rollback)"
   {
     printf 'roam rollback\n'
@@ -82,4 +84,4 @@ cmd_rollback() {
     printf 'roam: 回滚失败（rc=%s），日志 %s\n' "$rc" "$log" >&2
   fi
   return "$rc"
-}
+)

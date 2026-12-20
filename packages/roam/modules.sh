@@ -153,7 +153,7 @@ module_usage() {
 EOF
 }
 
-cmd_module() {
+cmd_module() (
   local action='' host_key='' names='' n f seed cur changed new_name preview=false keep=false
   [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ] && { module_usage; return 0; }
   [ "$#" -ge 1 ] || { module_usage >&2; die 'module: 缺少动作（init / list / enable / disable）'; }
@@ -186,6 +186,10 @@ cmd_module() {
   load_registry "$(registry_path)"
   [ -n "$host_key" ] || host_key="$(standalone_target)"
   check_attr "$host_key" >/dev/null
+  if [ "$action" != list ] && [ "$preview" = false ]; then
+    life_init "$host_key"
+    life_lock
+  fi
   f="$(local_file "$host_key")"
   case "$action" in
     migrate)
@@ -277,4 +281,4 @@ cmd_module() {
       die "module: 未知动作：$action（init / list / migrate / enable / disable）"
       ;;
   esac
-}
+)

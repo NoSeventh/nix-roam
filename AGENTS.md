@@ -29,7 +29,8 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
 - `roam` is the maintenance entry. Do not restore `hms` or `nrs` aliases.
   Keep the login-user guard before `nh home switch --diff always --configuration <system> path:./.`.
   Commands touching the repository require its root. `rollback`, `gc`, `mnt`,
-  `info`, `native`, `doctor --path`, `backup --list` and `backup --verify` work outside it. Native commands use
+  `info`, `native`, `doctor --path`, `backup --list`, `backup --verify` and
+  `restore --list` work outside it. Native commands use
   host bin/sbin directories and a fresh environment. Never execute inspected
   programs in `doctor --path`. See [docs/roam.md](docs/roam.md).
 - Build without activation using `nix build --no-link path:./.#homeConfigurations.x86_64-linux.activationPackage`
@@ -118,6 +119,11 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   outside the checkout and store. Never follow saved symlinks or treat legacy
   backup candidates as originals. Adoption is explicit and idempotent. See
   [backup](docs/backup.md).
+- Resolve restore targets from the fixed local allowlist. Only restore
+  ordinary files and the matching local selection. Require explicit per-file
+  authorization for replacements. Never overwrite managed paths or links.
+  Verify the safety snapshot before writing. Hold the shared writer lock and
+  keep pending restores resumable. Preview and list must not write.
 - Keep logging under the state directory and preserve backup and symlink guards.
   Install a missing Home Manager CLI from the locked home configuration.
   Build the activation package before moving dotfiles. On failure only restore
