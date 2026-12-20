@@ -118,7 +118,7 @@ backups/
 
 清单记录格式版本、UID、家目录、架构、时间、可获取的 Git 提交、世代路径和原文件权限。普通文件按编号保存内容。符号链接只保存目标字符串，悬空链接也保留。条目中的 `blob` 对应 `files/<编号>`。快照不会复制整个 store、项目、SSH 私钥目录、挂载目录、缓存、应用数据或专用的 GitHub token 文件。世代路径不构成 GC 根，旧世代回收后可能需要重新构建。
 
-含常见私钥头、`access-tokens`、`GH_TOKEN` 或 `GITHUB_TOKEN` 赋值的文件标为 `excluded`，不复制内容。其他配置中仍可能含有凭据，备份没有加密。校验使用 SHA-256，检查当前用户、架构、家目录、清单结构、文件权限和内容。读取备份内容时只使用数字编号。校验可发现损坏，不能证明同一账号下被整体替换的备份可信。
+含常见私钥头、`access-tokens`、GitHub 或 npm 令牌赋值、密码字段或内嵌认证信息的 HTTP URL 等[敏感特征](host-safety.md#凭据与-nix-输入)的文件标为 `excluded`，不复制内容。其他配置中仍可能含有凭据，备份没有加密。校验使用 SHA-256，检查当前用户、架构、家目录、清单结构、文件权限和内容。读取备份内容时只使用数字编号。校验可发现损坏，不能证明同一账号下被整体替换的备份可信。
 
 ## 中断与排障
 
@@ -129,6 +129,6 @@ backups/
 
 ## 验证方法
 
-`bash tests/run-all.sh` 已包含 [备份用例](../tests/roam-backup.sh)、[恢复和故障注入](../tests/roam-restore.sh)、[卸载与续做](../tests/roam-uninstall.sh)、[宿主安全检查](../tests/host-safety.sh) 和模拟引导。均在临时目录执行。
+`bash tests/run-all.sh` 已包含 [备份用例](../tests/roam-backup.sh)、[恢复和故障注入](../tests/roam-restore.sh)、[卸载与续做](../tests/roam-uninstall.sh)、[宿主安全检查](../tests/host-safety.sh) 和模拟引导。均在临时目录执行。新增的[宿主文件变化审计、权限和凭据检查](host-safety.md#如何验证)也在同一入口运行。
 
 `bash tests/lifecycle.sh` 在匹配当前账号和家目录的 Git HEAD 副本中测试真实首次激活、重复安装、手动快照、受保护路径拒绝、配置恢复、重复恢复、切换、卸载、重装和再次卸载。会核对原始内容、后续修改、独立软件和历史基线。需要普通 Linux 用户、位于 `/home` 下的家目录、Bubblewrap 用户命名空间和临时 overlay 支持、来自 store 的 Nix 及已缓存的输入和默认环境依赖。该测试断网运行，宿主文件系统只读，HOME 与 Nix 写入隔离。环境不支持时会失败退出，不会回退到真实家目录激活。

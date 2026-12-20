@@ -66,7 +66,7 @@ cmd_rollback() (
   fi
   life_init "$(standalone_target)" read
   life_lock
-  log="$(new_log rollback)"
+  log="$(new_log rollback)" || return 1
   {
     printf 'roam rollback\n'
     printf 'date : %s\n' "$(date '+%F %T')"
@@ -75,7 +75,7 @@ cmd_rollback() (
     printf -- '----------------------------------------\n'
   } >"$log"
   set +e
-  "${GEN_PATHS[$target_idx]}/activate" 2>&1 | tee -a "$log"
+  "${GEN_PATHS[$target_idx]}/activate" 2>&1 | life_redact | tee -a "$log"
   rc=${PIPESTATUS[0]}
   set -e
   if [ "$rc" -eq 0 ]; then

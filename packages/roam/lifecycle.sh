@@ -19,6 +19,68 @@ life_path() {
   done
 }
 
+# Shared by early bootstrap and the installed CLI. Existing legacy state
+# directories can be readable, but must never be writable by other users.
+life_state_dir() {
+  local dir="$1" mode
+  life_path "$dir"
+  if [ "${2:-}" != read ] && ! life_present "$dir"; then
+    (umask 077; mkdir -p -- "$dir") || life_error '无法创建状态目录'
+  fi
+  [ -d "$dir" ] && [ -O "$dir" ] || life_error "状态目录归属异常：$dir"
+  mode="$(stat -c %a "$dir")" || life_error '无法检查状态目录'
+  (( (8#$mode & 0022) == 0 )) || life_error '状态目录不能允许组或其他用户写入'
+}
+
+# Check before opening (including before grep, which would block on a FIFO).
+life_plain() {
+  local file="$1"
+  if [[ "$file" != /* ]]; then file="$PWD/${file#./}"; fi
+  life_path "${file%/*}"
+  if life_present "$file"; then
+    [ ! -L "$file" ] && [ -f "$file" ] && [ -O "$file" ] &&
+      [ "$(stat -c %h "$file")" = 1 ] && [ -r "$file" ] && [ -w "$file" ] ||
+      life_error "拒绝写入非本人、不可读写、链接或特殊文件：$file"
+  fi
+}
+
+life_new_log() (
+  umask 077
+  local file
+  case "$1/" in /nix/store/*) life_error '拒绝在 store 中记录日志' ;; esac
+  if [ -f flake.nix ] && [ -f meta.json ] && [[ "$1/" = "$(pwd -P)"/* ]]; then
+    life_error '日志目录必须位于仓库之外'
+  fi
+  life_state_dir "$1"
+  file="$(mktemp "$1/$2-$3.XXXXXXXX.log")" || life_error '无法创建私有日志'
+  life_private "$file" 600
+  printf '%s' "$file"
+)
+
+# mnt.lock must keep its inode for flock. Narrow legacy files only after
+# checking they are ordinary, owned and have no other names.
+life_mnt_file() {
+  life_plain "$1"
+  if ! life_present "$1"; then
+    (umask 077; set -C; : > "$1") 2>/dev/null || life_plain "$1"
+  fi
+  if [ "$(stat -c %a "$1")" != 600 ]; then chmod 600 "$1" || life_error '无法保护挂载状态文件'; fi
+  life_private "$1" 600
+}
+
+# Keep exclusions and log redaction in sync. This pattern contains no values.
+life_secret_pattern() {
+  printf '%s' '(^|[[:space:]"@/.:])((extra-)?access-tokens|GH_TOKEN|GITHUB_TOKEN|NPM_TOKEN|_authToken|_auth|password|authorization)"?[[:space:]]*[:=]|-----BEGIN .*PRIVATE KEY-----|(gh[pousr]_|github_pat_)[[:alnum:]_]{12,}|https?://[^[:space:]/]+@'
+}
+
+# Drop the entire line, including values with spaces. Suppress multi-line
+# private keys even if the producer terminates before printing the footer.
+life_redact() {
+  LC_ALL=C sed -uE -e '
+    /-----BEGIN .*PRIVATE KEY-----/,/-----END .*PRIVATE KEY-----/c\
+[已隐藏私钥]' -e "\\~$(life_secret_pattern)~Is/.*/[已隐藏敏感配置]/"
+}
+
 life_init() {
   case "$1" in
     x86_64-linux|aarch64-linux) life_host="$1" ;;
@@ -37,12 +99,7 @@ life_init() {
     /nix/store/*) life_error '拒绝写入 Nix store' ;;
     "$(pwd -P)"/*) [ "${2:-}" = read ] || life_error '备份目录必须位于仓库之外' ;;
   esac
-  if life_present "$life_root"; then
-    [ -d "$life_root" ] && [ -O "$life_root" ] || life_error '状态目录归属异常'
-    local mode
-    mode="$(stat -c %a "$life_root")"
-    (( (8#$mode & 0022) == 0 )) || life_error '状态目录不能允许组或其他用户写入'
-  fi
+  if life_present "$life_root"; then life_state_dir "$life_root" read; fi
   local dir
   for dir in "$life_tx" "$life_root/baseline" "$life_root/snapshots"; do
     if life_present "$dir"; then life_private "$dir" 700; fi
@@ -56,10 +113,11 @@ life_private() {
     if [ "$mode" = 700 ] && [ -d "$p" ]; then return; fi
     if [ "$mode" = 600 ] && [ -f "$p" ] && [ "$(stat -c %h "$p")" = 1 ]; then return; fi
   fi
-  life_error "备份类型、属主或权限异常：$p"
+  life_error "类型、属主、链接数或权限异常（需要 $mode）：$p"
 }
 
 life_lock() {
+  life_state_dir "$life_root"
   (umask 077; mkdir -p "$life_tx")
   life_private "$life_tx" 700
   (umask 077; mkdir "$life_tx/writer.lock" 2>/dev/null) ||
@@ -113,9 +171,28 @@ life_loader() {
 
 life_sensitive() {
   local rc=0
-  grep -Eq '^[[:space:]]*((extra-)?access-tokens|(export[[:space:]]+)?(GH_TOKEN|GITHUB_TOKEN))[[:space:]]*=|^-----BEGIN .*PRIVATE KEY-----' "$1" || rc=$?
+  LC_ALL=C grep -Eiq "$(life_secret_pattern)" "$1" || rc=$?
   [ "$rc" -le 1 ] || life_error '无法检查文件中的敏感字段'
   [ "$rc" = 0 ]
+}
+
+# path:./. includes ignored files. Check common credential names before
+# passing the checkout to Nix. Never follow links or dump matching lines.
+life_check_inputs() {
+  local hit file
+  hit="$(find . -xdev -name .git -prune -o \( -type f -o -type l \) \( \
+    -name github-access-tokens.conf -o -name .git-credentials -o -name .netrc -o \
+    -name .npmrc -o -name .pypirc -o -name id_rsa -o -name id_ed25519 -o \
+    -name id_ecdsa -o -name '*.pem' -o -name '*.key' -o -name '*.p12' -o -name '*.pfx' -o -name .env -o \
+    \( -name '.env.*' ! -name .env.example ! -name .env.sample \) \
+    \) -print -quit)" || life_error '无法检查 flake 输入目录'
+  [ -z "$hit" ] || life_error "请先将疑似凭据文件移出仓库：$hit"
+  if [ -L .git ]; then life_error '请先核对仓库中的 .git 符号链接'; fi
+  for file in meta.json flake.lock local.*.json nix.conf .git/config; do
+    life_present "$file" || continue
+    [ ! -L "$file" ] && [ -f "$file" ] || life_error "无法核对 flake 输入：$file"
+    if life_sensitive "$file"; then life_error "flake 输入中发现敏感字段：$file"; fi
+  done
 }
 
 # Keys and blob numbers are separate. A path from disk is never used as a

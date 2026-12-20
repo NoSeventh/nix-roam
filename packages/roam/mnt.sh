@@ -37,17 +37,22 @@ mnt_start() {
     die '卸载尚未完成，暂停启动挂载'
   fi
   mnt_require sshfs
-  mkdir -p "$mnt_mount_point" "$mnt_state_dir" || return
   mnt_is_mounted && return 0
+  life_path "$mnt_mount_point"
+  # shellcheck disable=SC2174  # Only the new mount point needs 0755.
+  (umask 077; mkdir -p -m 0755 "$mnt_mount_point") || return
+  life_state_dir "$mnt_state_dir"
 
   mnt_require flock
   mnt_require nohup
   lock_file="$mnt_state_dir/mnt.lock"
   log_file="$mnt_state_dir/mnt.log"
   (
-    exec 9>"$lock_file" || exit
+    life_mnt_file "$lock_file"
+    exec 9>>"$lock_file" || exit
     flock -w 20 9 || die '等待 mnt 启动锁超时'
     mnt_is_mounted && exit 0
+    life_mnt_file "$log_file"
     nohup sshfs -f "$mnt_remote" "$mnt_mount_point" \
       -o reconnect,ServerAliveInterval=15,ServerAliveCountMax=3,idmap=user,BatchMode=yes,StrictHostKeyChecking=yes,ConnectTimeout=10 \
       >>"$log_file" 2>&1 </dev/null 9>&- &

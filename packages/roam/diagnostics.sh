@@ -52,6 +52,7 @@ cmd_info() {
 cmd_status() {
   local git_line dirty_n mkey mfile mn
   repo_check
+  life_check_inputs
   { load_hm_generations && compute_drift; } || die '漂移计算失败（求值或世代读取不成功）'
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     git_line="$(git log -1 --format='%h %s' 2>/dev/null || printf '(无提交)')"
@@ -137,11 +138,10 @@ cmd_doctor() (
   local log fails=0 warns=0 have_generations=false u parts avail_k avail_g subs s code gens oldest
   [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ "$1" = --offline ]; } || die '用法：roam doctor [--offline | --path [命令名...]]'
   repo_check
-  log="$(new_log doctor)"
-  : >"$log"
+  life_check_inputs
+  log="$(new_log doctor)" || return 1
   out() {
-    printf '%s\n' "$*"
-    printf '%s\n' "$*" >>"$log"
+    printf '%s\n' "$*" | life_redact | tee -a "$log"
   }
   ok() {
     out "  ✓ $*"
@@ -247,6 +247,7 @@ cmd_size() {
   local attr base selected baseline current
   [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ "$1" = --top ]; } || die '用法：roam size [--top]'
   repo_check
+  life_check_inputs
   require_jq
   git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die '比较入库默认值需要 Git 检出'
   attr="$(host_attr)" || return 1

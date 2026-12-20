@@ -19,6 +19,7 @@ cmd_check() {
     shift
   done
   repo_check
+  life_check_inputs
   if [ -z "$targets" ]; then
     attrs="$(host_attr)" # 缺省：当前宿主单目标（与旧版语义一致）
   else

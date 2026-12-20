@@ -57,10 +57,11 @@ expect_sub 'rollback：列出当前 HM 世代' "$out" '（当前）'
 expect_sub 'rollback：列出较早世代' "$out" 'id 19'
 
 # Run the actual command handlers without probing a live checkout or network.
-cp "$FIX/meta-good/meta.json" "$WORK/meta.json" || exit 1
-touch "$WORK/flake.nix" || exit 1
+mkdir "$WORK/repo" || exit 1
+cp "$FIX/meta-good/meta.json" "$WORK/repo/meta.json" || exit 1
+touch "$WORK/repo/flake.nix" || exit 1
 diagnostic() (
-  cd "$WORK" || exit 9
+  cd "$WORK/repo" || exit 9
   export XDG_STATE_HOME="$WORK/state"
   : > "$WORK/calls"
   standalone_target() { printf '%s' x86_64-linux; }

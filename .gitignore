@@ -11,3 +11,21 @@ local.*.json.tmp*
 result
 result-*
 .zcode/
+
+# 常见凭据文件。path:./. 仍会包含忽略项，请将实际凭据保存在仓库外。
+github-access-tokens.conf
+.git-credentials
+.netrc
+.npmrc
+.pypirc
+id_rsa
+id_ed25519
+id_ecdsa
+*.pem
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+!.env.example
+!.env.sample

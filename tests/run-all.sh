@@ -14,6 +14,9 @@ bash "$DIR/repo-references.sh" || RC=1
 bash "$DIR/bootstrap-helpers.sh" || RC=1
 bash "$DIR/bootstrap-flow.sh" || RC=1
 bash "$DIR/host-safety.sh" || RC=1
+bash "$DIR/host-audit.sh" || RC=1
+bash "$DIR/host-boundaries.sh" || RC=1
+bash "$DIR/host-secrets.sh" || RC=1
 bash "$DIR/module-registry.sh" || RC=1
 if [ "$RC" -eq 0 ]; then
   printf 'run-all: ALL PASS\n'

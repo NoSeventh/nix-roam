@@ -39,10 +39,59 @@ echo '#fish' > "$HOME/.config/fish/config.fish"
 echo '#old-nix' > "$HOME/.config/nix/nix.conf"
 echo '#private-test' > "$HOME/.ssh/id_ed25519"
 state="$HOME/.local/state/nix-roam"
+# shellcheck source=/dev/null
+source tests/file-audit.sh
+# A fresh value cannot be present in the test sources themselves.
+canary="roamfixture$RANDOM$RANDOM$RANDOM"
+token="$HOME/.config/nix/github-access-tokens.conf"
+(umask 077; printf 'access-tokens = github.com=%s\n' "$canary" > "$token")
+mkdir -p "$HOME/.config/unrelated" "$HOME/.gnupg" "$HOME/Projects"
+for file in .ssh/authorized_keys .ssh/known_hosts .git-credentials .npmrc .pypirc .gnupg/key .config/unrelated/file Projects/file; do
+  echo "$canary" > "$HOME/$file"
+done
+# Keep the sandbox output separate from the audit tree. Never print a match.
+assert_clean() {
+  local rc=0
+  grep -rFl -- "$canary" "$@" >/dev/null || rc=$?
+  [ "$rc" = 1 ] || { echo 'sensitive fixture found or scan failed' >&2; exit 1; }
+}
+# Only these HM leaves and their parent directories may change. Build the
+# list from the isolated generation, never by enumerating the host HOME.
+generation_paths() {
+  managed=()
+  while IFS= read -r path; do
+    managed+=("$path")
+  done < <(find -H "$1/home-files" -mindepth 1 -printf '%P\n')
+}
+nix_paths=(.cache/nix '.cache/nix/*' '.local/state/nix/*' '.local/state/home-manager/*')
+audit_begin /tmp
 bash bootstrap/bootstrap.sh --check
 test ! -e "$state"
-bash bootstrap/bootstrap.sh </dev/null
+audit_end preflight
+audit_begin /tmp
+bash bootstrap/bootstrap.sh </dev/null > /tmp/install.log 2>&1 || { tail -20 /tmp/install.log; exit 1; }
 export PATH="$HOME/.nix-profile/bin:/usr/bin:/bin"
+g="$(readlink -f "$HOME/.local/state/home-manager/gcroots/current-home")"
+generation_paths "$g"
+audit_end bootstrap "${managed[@]}" "${nix_paths[@]}" . .local .local/state .local/state/home-manager .local/share .local/share/home-manager .local/share/home-manager/news-read-ids \
+  .nix-defexpr .nix-defexpr/channels .nix-defexpr/channels_root \
+  .local/state/nix-roam '.local/state/nix-roam/*' .config/fish/config.fish .zshrc '.bashrc.bak-*' .config/nix/nix.conf.backup
+src="$(nixcmd flake metadata --json path:./. | jq -er .path)"
+[[ "$src" = /nix/store/* ]]
+assert_clean "$src" "$state" /tmp/install.log "$g" "$g/home-files/.config/nix/nix.conf"
+test "$(stat -c %a "$token")" = 600
+# Use a short-lived, keyless local agent to create a real Unix socket.
+# shellcheck disable=SC2016  # Expanded inside the isolated child.
+ssh-agent -a /tmp/fixture.sock bash -ec '
+  source packages/roam/lifecycle.sh
+  test -S "$SSH_AUTH_SOCK"
+  if (life_mnt_file "$SSH_AUTH_SOCK") 2>/dev/null; then exit 1; fi
+  test -S "$SSH_AUTH_SOCK"
+'
+
+audit_begin /tmp
+roam doctor --offline >/tmp/doctor.log
+audit_end doctor '.local/state/nix-roam/doctor-*.log' .cache/nix '.cache/nix/*'
 roam backup --verify
 base="$state/baseline"
 cp "$base/manifest.json" "$HOME/first"
@@ -79,7 +128,9 @@ test "$(readlink "$HOME/.bashrc")" = "$before"
 test "$(roam restore --list | wc -l)" = 3
 roam restore "$id" --yes
 test "$(roam restore --list | wc -l)" = 3
+audit_begin /tmp
 roam switch
+audit_end switch "${managed[@]}" "${nix_paths[@]}" '.local/state/nix-roam/switch-*.log'
 roam backup --adopt
 cd "$HOME"
 roam backup --list
@@ -92,12 +143,18 @@ profile="$HOME/.nix-profile/manifest.json"
 jq -Sc '.elements|del(."home-manager-path")' "$profile" > "$HOME/others"
 echo '#later' >> "$HOME/.zshrc"
 cp "$file" "$HOME/selection"
+audit_begin /tmp
 roam uninstall --dry-run
 roam uninstall </dev/null
 test -L "$HOME/.bashrc"
 test ! -e "$state/transactions/uninstall.pending"
+audit_end preview-and-decline
+audit_begin /tmp
 roam uninstall --yes
 hash -r
+audit_end uninstall "${managed[@]}" "${nix_paths[@]}" .config/fish/config.fish .zshrc \
+  .local/state/nix-roam/snapshots '.local/state/nix-roam/snapshots/*' \
+  .local/state/nix-roam/transactions '.local/state/nix-roam/transactions/uninstalled*'
 test ! -e "$HOME/.nix-profile/bin/roam"
 test -x "$HOME/.nix-profile/bin/nix"
 grep -qx keep "$HOME/.nix-profile/share/unrelated"
@@ -125,5 +182,7 @@ cmp "$HOME/first" "$state"/transactions/uninstall-complete.*/record/baseline/man
 roam uninstall --yes
 hash -r
 grep -qx '#second' "$HOME/.bashrc"
+assert_clean "$state" "$HOME/nix-roam" /tmp/doctor.log
+grep -Fqx "access-tokens = github.com=$canary" "$token"
 SANDBOX
 echo 'lifecycle: PASS'

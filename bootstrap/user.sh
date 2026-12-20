@@ -99,10 +99,29 @@ account_admin() {
   if [ "$EUID" -eq 0 ]; then command "$@"; else host_sudo "$@"; fi
 }
 
+# Check both the destination and its containing directory before a privileged
+# append or replacement. Never read special files to decide whether to write.
+admin_config_safe() {
+  local PATH path mode
+  PATH="$(bootstrap_host_path)"
+  for path in "${1%/*}" "$1"; do
+    [ ! -L "$path" ] || return 1
+    [ -e "$path" ] || continue
+    if [ "$path" = "$1" ]; then
+      [ -f "$path" ] && [ "$(command stat -c %h "$path")" = 1 ] || return 1
+    else
+      [ -d "$path" ] || return 1
+    fi
+    [ "$(command stat -c %u "$path")" = 0 ] || return 1
+    mode="$(command stat -c %a "$path")" || return 1
+    (( (8#$mode & 0022) == 0 )) || return 1
+  done
+}
+
 configure_wsl_user() {
   local conf=/etc/wsl.conf input=/dev/null merged backup
   backup="$conf.bak-$TS"
-  if [ -L "$conf" ] || [ -e "$backup" ] || [ -L "$backup" ]; then
+  if ! admin_config_safe "$conf" || [ -e "$backup" ] || [ -L "$backup" ]; then
     echo '错误：WSL 配置为链接或备份已存在，未修改。' >&2
     return 1
   fi

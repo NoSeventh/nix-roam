@@ -69,7 +69,7 @@ local_selection_write() {
   shift
   if [ "${1:-}" = --migrate ]; then migrate=true; shift; fi
   f="$(local_file "$k")"
-  [ ! -L "$f" ] || die "拒绝写入符号链接 $f"
+  life_plain "$f"
   if [ -f "$f" ]; then input="$f"; fi
   tmp="$(mktemp "${f}.tmp.XXXXXX")" || return 1
   if ! jq -s --arg host "$k" --arg updated "$(date '+%F %T')" --argjson migrate "$migrate" --args '
@@ -84,6 +84,7 @@ local_selection_write() {
 # 当前有效选择（local 缺席时 = 入库默认集）：一次轻求值，每行一个名字。
 # 求值失败（如 local 文件本身坏）原样透传 rc，调用方给文案。
 effective_selection() {
+  life_check_inputs
   nix eval --raw --apply 'xs: builtins.concatStringsSep "\n" xs' \
     "path:./.#homeConfigurations.$1.config.roam.selectedModules"
 }
@@ -125,8 +126,10 @@ migrate_selection() {
     return 0
   fi
   if [ -f "$f" ]; then
+    life_plain "$f"
+    if life_sensitive "$f"; then life_error '选配文件含敏感字段，拒绝复制到迁移备份'; fi
     dir="$(state_dir)/backups"
-    mkdir -p "$dir" || die "无法创建 $dir"
+    life_state_dir "$dir"
     backup="$(mktemp "$dir/local.$key.json.XXXXXXXX")" || die '无法创建备份'
     cat "$f" >"$backup" || die "备份失败，未修改 $f"
     printf '原文件备份 %s\n' "$backup"

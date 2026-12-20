@@ -83,8 +83,6 @@ confirm_install_mode() {
     fi
   fi
   NIX_INSTALL_MODE="$mode"
-  NIX_CONF="$HOME/.config/nix/nix.conf"
-  GITHUB_TOKEN_CONF="$HOME/.config/nix/github-access-tokens.conf"
   log "目标 $FLAKE_TARGET，安装模式 $NIX_INSTALL_MODE"
 }
 
@@ -136,19 +134,18 @@ configure_cache() {
     NIX_CUSTOM_CONF="/etc/nix/nix.custom.conf"
     NIX_SYSTEM_CONF="/etc/nix/nix.conf"
     trust="trusted-substituters = $TRUSTED_SUBSTITUTERS"
+    if [ "$REUSE_NIX" = true ] && [ "$CONFIGURE_DAEMON" = false ]; then
+      echo '    复用已有 daemon 的信任设置。需要补充系统缓存信任时显式传 --configure-daemon。'
+      return 0
+    fi
+    if ! admin_config_safe "$NIX_CUSTOM_CONF" || ! admin_config_safe "$NIX_SYSTEM_CONF"; then
+      life_error '系统 Nix 配置路径异常，请管理员核对'
+    fi
     if grep -Fqx -e "$trust" -e "extra-$trust" "$NIX_CUSTOM_CONF" 2>/dev/null &&
        grep -Fqx "extra-trusted-public-keys = $CACHIX_PUBLIC_KEY" "$NIX_CUSTOM_CONF" 2>/dev/null &&
        grep -Eq '^!include[[:space:]]+(nix\.custom\.conf|/etc/nix/nix\.custom\.conf)$' "$NIX_SYSTEM_CONF" 2>/dev/null; then
       echo '    daemon 已配置镜像与公钥，跳过'
       return 0
-    fi
-    if [ "$REUSE_NIX" = true ] && [ "$CONFIGURE_DAEMON" = false ]; then
-      echo '    复用已有 daemon 的信任设置。需要补充系统缓存信任时显式传 --configure-daemon。'
-      return 0
-    fi
-    if [ -L /etc/nix ] || [ -L "$NIX_CUSTOM_CONF" ] || [ -L "$NIX_SYSTEM_CONF" ]; then
-      echo '错误：系统 Nix 配置路径包含符号链接，请管理员手动配置。' >&2
-      return 1
     fi
     if [ "$REUSE_NIX" = true ] && { ! host_has sudo || ! host_sudo -v 2>/dev/null; }; then
       echo '    无 sudo 权限，复用已有 daemon 的信任设置。自定义镜像可能被忽略，请联系管理员核对。' >&2
@@ -171,19 +168,20 @@ configure_cache() {
       echo "    已让 $NIX_SYSTEM_CONF 加载 nix.custom.conf"
     fi
   else
-    mkdir -p "$(dirname "$NIX_CONF")"
+    check_nix_files
+    (umask 077; mkdir -p "${NIX_CONF%/*}")
     if [ -L "$NIX_CONF" ]; then
       echo "    $NIX_CONF 已是 Home Manager 托管 symlink，跳过（nix-cn.nix 管理同一镜像列表）"
     else
       if [ -f "$NIX_CONF" ] && grep -q '^substituters' "$NIX_CONF"; then
         echo "    用户级 substituters 已配置，跳过"
       else
-        echo "substituters = $TRUSTED_SUBSTITUTERS" >> "$NIX_CONF"
+        (umask 077; echo "substituters = $TRUSTED_SUBSTITUTERS" >> "$NIX_CONF")
         echo "    已写入用户级 substituters（$NIX_CONF）"
       fi
       # 单用户无 daemon，公钥写在用户级 nix.conf 里直接生效（不会触发受限设置警告）
       if ! grep -Fq "$CACHIX_PUBLIC_KEY" "$NIX_CONF" 2>/dev/null; then
-        echo "extra-trusted-public-keys = $CACHIX_PUBLIC_KEY" >> "$NIX_CONF"
+        (umask 077; echo "extra-trusted-public-keys = $CACHIX_PUBLIC_KEY" >> "$NIX_CONF")
         echo "    已写入社区缓存公钥（$NIX_CONF）"
       fi
     fi
@@ -191,48 +189,79 @@ configure_cache() {
   fi
 }
 
+# The installer may create these paths after the initial capture. Recheck
+# before each write, including on machines with an existing baseline.
+check_nix_files() {
+  NIX_CONF="$HOME/.config/nix/nix.conf"
+  GITHUB_TOKEN_CONF="$HOME/.config/nix/github-access-tokens.conf"
+  local dir="${NIX_CONF%/*}"
+  life_path "$dir"
+  if life_present "$dir"; then
+    [ -d "$dir" ] && [ -O "$dir" ] || life_error '用户 Nix 配置目录归属异常'
+  fi
+  if [ ! -L "$NIX_CONF" ]; then life_plain "$NIX_CONF"; fi
+  if life_present "$GITHUB_TOKEN_CONF"; then life_private "$GITHUB_TOKEN_CONF" 600; fi
+}
+
+# Keep the value out of argv, tracing and the environment. An interrupted
+# write must leave the previous token usable.
+read_github_token() (
+  set +x
+  set +a
+  umask 077
+  local value tmp
+  export -n value
+  printf '%s\n' '    粘贴新 GitHub token（回车确认，留空沿用旧值）'
+  IFS= read -r -s value || return 1
+  echo
+  if [ -z "$value" ]; then
+    echo '    未输入新 token，保留现有配置'
+    return 0
+  fi
+  [[ "$value" != *[[:space:]]* ]] || life_error 'GitHub token 不应包含空白字符'
+  check_nix_files
+  if ! command -v mv >/dev/null || ! command -v rm >/dev/null; then life_error '更新 token 需要 mv 和 rm'; fi
+  tmp="$(mktemp "$GITHUB_TOKEN_CONF.XXXXXXXX")" || return 1
+  trap 'rm -f -- "$tmp"' EXIT
+  printf 'access-tokens = github.com=%s\n' "$value" > "$tmp" || return 1
+  unset value
+  life_private "$tmp" 600
+  check_nix_files
+  mv -T -- "$tmp" "$GITHUB_TOKEN_CONF" || return 1
+  trap - EXIT
+  echo "    已安全写入 $GITHUB_TOKEN_CONF（权限 0600）"
+)
+
 configure_github_token() {
-  local GITHUB_TOKEN TOKEN_INCLUDE
+  local TOKEN_INCLUDE
   log "3/7 配置 GitHub token（缓解 API 限流）"
-  mkdir -p "$(dirname "$NIX_CONF")"
+  check_nix_files
+  (umask 077; mkdir -p "${NIX_CONF%/*}")
   if [ -t 0 ]; then
-    read -r -s -p "    粘贴新 GitHub token（回车确认，留空沿用旧值）: " GITHUB_TOKEN
-    echo
-    if [ -n "$GITHUB_TOKEN" ]; then
-      if [[ "$GITHUB_TOKEN" =~ [[:space:]] ]]; then
-        echo "错误：GitHub token 不应包含空白字符。" >&2
-        exit 1
-      fi
-      install -m 600 /dev/null "$GITHUB_TOKEN_CONF"
-      printf 'access-tokens = github.com=%s\n' "$GITHUB_TOKEN" > "$GITHUB_TOKEN_CONF"
-      unset GITHUB_TOKEN
-      echo "    已安全写入 $GITHUB_TOKEN_CONF（权限 0600）"
-    elif [ -s "$GITHUB_TOKEN_CONF" ]; then
-      echo "    未输入新 token，继续沿用旧值"
-    else
-      echo "    未输入 token，当前保持未配置"
-    fi
+    read_github_token
   else
-    echo "    当前非交互终端，保留现有 token 配置"
+    echo '    当前非交互终端，保留现有 token 配置'
   fi
 
+  check_nix_files
   TOKEN_INCLUDE="!include $GITHUB_TOKEN_CONF"
   if [ -L "$NIX_CONF" ]; then
     echo "    $NIX_CONF 已是 Home Manager 托管 symlink，跳过追加 token include"
   elif ! grep -Fqx "$TOKEN_INCLUDE" "$NIX_CONF" 2>/dev/null; then
-    printf '%s\n' "$TOKEN_INCLUDE" >> "$NIX_CONF"
+    (umask 077; printf '%s\n' "$TOKEN_INCLUDE" >> "$NIX_CONF")
   fi
 }
 
 enable_flakes() {
   log "4/7 永久开启 flakes"
-  mkdir -p "$(dirname "$NIX_CONF")"
+  check_nix_files
+  (umask 077; mkdir -p "${NIX_CONF%/*}")
   if [ -L "$NIX_CONF" ]; then
     echo "    $NIX_CONF 已是 Home Manager 托管 symlink，跳过（nix-cn.nix 已开启 flakes）"
   elif [ -f "$NIX_CONF" ] && grep -q '^experimental-features' "$NIX_CONF"; then
-    echo "    已开启：$(grep '^experimental-features' "$NIX_CONF")"
+    echo "    experimental-features 已配置"
   else
-    echo "experimental-features = nix-command flakes" >> "$NIX_CONF"
+    (umask 077; echo "experimental-features = nix-command flakes" >> "$NIX_CONF")
     echo "    已写入 experimental-features = nix-command flakes"
   fi
 }

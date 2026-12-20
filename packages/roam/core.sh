@@ -106,8 +106,7 @@ host_attr() {
 state_dir() { printf '%s/nix-roam' "${XDG_STATE_HOME:-$HOME/.local/state}"; }
 
 new_log() {
-  mkdir -p "$(state_dir)"
-  printf '%s/%s-%s.log' "$(state_dir)" "$1" "$(date +%Y%m%d-%H%M%S)"
+  life_new_log "$(state_dir)" "$1" "$(date +%Y%m%d-%H%M%S)"
 }
 
 # 运行命令并 tee 到状态目录日志，rc 透传（PIPESTATUS[0] 直取命令本身，bash 3.0+）。
@@ -115,15 +114,16 @@ run_logged() {
   local prefix log rc
   prefix="$1"
   shift
-  log="$(new_log "$prefix")"
+  log="$(new_log "$prefix")" || return 1
   {
     printf 'roam %s\n' "$prefix"
     printf 'date : %s\n' "$(date '+%F %T')"
-    printf 'cmd  : %s\n' "$*"
+    # Arguments passed to nh can include credentials.
+    printf 'cmd  : %s\n' "$1"
     printf -- '----------------------------------------\n'
   } >"$log"
   set +e
-  "$@" 2>&1 | tee -a "$log"
+  "$@" 2>&1 | life_redact | tee -a "$log"
   rc=${PIPESTATUS[0]}
   set -e
   if [ "$rc" -eq 0 ]; then

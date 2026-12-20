@@ -129,6 +129,10 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   before detaching. Preserve other profiles, numbered generations, native
   edits and backups. Keep recovery available from the checkout even after
   roam leaves PATH. Never exercise removal against the real HOME.
+- Keep [host file guards](docs/host-safety.md) and the isolated change
+  audit aligned with each write. Use private unique logs. Keep tokens out of
+  logs, backups and path flake inputs. Verify existing destinations before
+  appending. Never chmod an existing mount point.
 - Keep logging under the state directory and preserve backup and symlink guards.
   Install a missing Home Manager CLI from the locked home configuration.
   Build the activation package before moving dotfiles. On failure only restore

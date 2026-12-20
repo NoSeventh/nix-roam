@@ -76,6 +76,8 @@ cmd_update() {
     die "update: --all 与输入名不能同时指定"
   fi
   repo_check
+  life_check_inputs
+  life_plain flake.lock
   if [ "$all" = false ] && [ -z "$names" ]; then
     sel="$(choose_inputs)"
     names="$sel"

@@ -38,35 +38,10 @@ in
   # zsh 可直接 source POSIX 语法的 hm-session-vars.sh；fish 不行 —— 装了 bass 则完整加载，
   # 否则仅把 nix profile 加入 PATH（保证工具可用；完整变量需 bash/zsh 或安装 bass）。
   home.activation.loadHMVarsInZsh = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    zsh_in_use=0
-    case "''${SHELL:-}" in
-      *zsh) zsh_in_use=1 ;;
-      *) [ -f "$HOME/.zshrc" ] && zsh_in_use=1 ;;
-    esac
-    if [ "$zsh_in_use" = "1" ] && [ ! -L "$HOME/.zshrc" ] && ! grep -qF 'hm-session-vars.sh' "$HOME/.zshrc" 2>/dev/null; then
-      if printf '\n# >>> nix-roam session >>>\nif [ -f "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" ]; then\n  . "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh"\nfi\n# <<< nix-roam session <<<\n' >> "$HOME/.zshrc" 2>/dev/null; then
-        echo "  ~/.zshrc: 已追加 Home Manager 会话环境加载（其余内容未改动）"
-      else
-        echo "  警告：无法写入 ~/.zshrc，zsh 会话将缺少 HM 环境变量" >&2
-      fi
-    fi
+    ${pkgs.bash}/bin/bash ${./session-loader.bash} zsh
   '';
 
-  # fish（门控条件同上：登录 shell 是 fish，或 config.fish 已存在）。
   home.activation.loadHMVarsInFish = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    FISH_CONFIG="$HOME/.config/fish/config.fish"
-    fish_in_use=0
-    case "''${SHELL:-}" in
-      *fish) fish_in_use=1 ;;
-      *) [ -f "$FISH_CONFIG" ] && fish_in_use=1 ;;
-    esac
-    if [ "$fish_in_use" = "1" ] && [ ! -L "$FISH_CONFIG" ] && ! grep -qF 'hm-session-vars.sh' "$FISH_CONFIG" 2>/dev/null; then
-      mkdir -p "$(dirname "$FISH_CONFIG")"
-      if printf '\n# >>> nix-roam session >>>\nif type -q bass\n  bass source $HOME/.nix-profile/etc/profile.d/hm-session-vars.sh\nelse\n  fish_add_path -g $HOME/.nix-profile/bin\nend\n# <<< nix-roam session <<<\n' >> "$FISH_CONFIG" 2>/dev/null; then
-        echo "  $FISH_CONFIG: 已追加 Home Manager 会话环境加载（bass 缺失时仅加 PATH）"
-      else
-        echo "  警告：无法写入 $FISH_CONFIG，fish 会话将缺少 HM 环境" >&2
-      fi
-    fi
+    ${pkgs.bash}/bin/bash ${./session-loader.bash} fish
   '';
 }

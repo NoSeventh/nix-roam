@@ -94,7 +94,7 @@ source "$REPO_ROOT/packages/roam/backup.sh"
 
 [ -f flake.lock ] || { echo '错误：缺少 flake.lock，请检查仓库是否完整。' >&2; exit 1; }
 # 预检及首次安装前无需 jq 或 Git。拿到激活产物后再用锁定的 jq 核对。
-for cmd in id sed grep df date mkdir tee cat stat readlink sha256sum rmdir; do
+for cmd in id sed grep df date mkdir tee cat stat readlink sha256sum rmdir mktemp find; do
   have "$cmd" || { echo "错误：引导需要 $cmd，请先准备基本命令。" >&2; exit 1; }
 done
 meta_field() {
@@ -128,6 +128,12 @@ if [ "$WSL_DEFAULT" = true ] && [ "$platform" != WSL2 ]; then
 fi
 validate_user_request
 life_init "$FLAKE_TARGET"
+life_check_inputs
+# Nix itself can open nix.conf during the first store probe. Validate the
+# login user's files before that probe, including on repeat installations.
+if [ "$CREATE_USER" = false ]; then
+  check_nix_files
+fi
 
 # 当前 shell 可能还没有加载用户或 daemon 的 profile。
 for nix_bin in "$HOME/.nix-profile/bin" /nix/var/nix/profiles/default/bin; do
@@ -174,9 +180,8 @@ fi
 
 TS="$(date +%Y%m%d-%H%M%S)"
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam"
-(umask 077; mkdir -p "$LOG_DIR")
-LOG_FILE="$LOG_DIR/linux-$TS.log"
-exec > >(tee -a "$LOG_FILE") 2>&1
+LOG_FILE="$(life_new_log "$LOG_DIR" linux "$TS")"
+exec > >(tee >(life_redact >> "$LOG_FILE")) 2>&1
 log "运行日志：$LOG_FILE"
 
 # 失败时只恢复本次移动的普通文件。已被占用的路径（包括悬空链接）留给用户核对。
@@ -201,6 +206,7 @@ restore_dotfiles() {
 if [ "$CREATE_USER" = true ]; then prepare_user "$mode"; fi
 confirm_install_mode "$mode"
 life_lock
+check_nix_files
 life_before_install
 install_nix
 configure_cache
@@ -248,6 +254,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 for f in "${DOTFILES[@]}"; do
   [ -f "$f" ] && [ ! -L "$f" ] || continue
+  life_plain "$f"
   backup="$f.bak-$TS"
   if [ -e "$backup" ] || [ -L "$backup" ]; then
     echo "错误：备份已存在 $backup，未覆盖。" >&2

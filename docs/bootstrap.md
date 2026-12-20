@@ -14,9 +14,9 @@
 在仓库根运行 `bash bootstrap/bootstrap.sh --check`。也可在最后指定 `x86_64-linux` 或 `aarch64-linux`，必须与本机架构一致。预检不下载、不提权、不调用 Nix、不写日志。
 
 - 检查平台、登录用户和目标家目录，确认锁文件存在并读取 [meta.json](../meta.json) 中的必需字段，报告工具路径、安装模式、磁盘空间和计划备份的普通文件。WSL1、NixOS 和非 Linux 系统会被拒绝。
-- 有 `local.<架构>.json` 时，首次构建也会应用这份[选配](modules.md)。预检只报告文件是否存在。模块名、类型和 `host` 在 Nix 求值时验证。
+- 有 `local.<架构>.json` 时，首次构建也会应用这份[选配](modules.md)。预检检查文件类型及常见敏感字段。模块名、类型和 `host` 在 Nix 求值时验证。
 - 预检通过后，缺失的安装器、flake 源码和构建依赖仍需联网获取。详见[宿主要求](portability.md)。预检不会测试密码，也不会估算构建所需空间。
-- `path:./.` 会将本地检出复制进 Nix store。密钥、令牌等私有文件始终放在仓库外。
+- `path:./.` 会将本地检出复制进 Nix store。密钥、令牌等私有文件始终放在仓库外。引导会在调用 Nix 前检查[常见凭据及用户配置路径](host-safety.md)。
 
 ### 用户和仓库
 
@@ -61,7 +61,7 @@
 
 1. 新机先暂存[首次安装前的配置](backup.md#新机首次安装)，再安装缺少的 Nix。
 2. 从 `meta.json` 配置[国内镜像与社区缓存](mirrors.md)。
-3. 可选输入 GitHub token。输入不回显，写入仓库外的 `~/.config/nix/github-access-tokens.conf`，权限为 `0600`。空输入或非交互运行会保留已有设置。
+3. 可选输入 GitHub token。输入不回显，写入仓库外的 `~/.config/nix/github-access-tokens.conf`，权限为 `0600`。空输入或非交互运行会保留已有设置。更新时在同目录写入私有临时文件，更名成功后生效。
 4. 启用 flakes。遇到已托管的 `nix.conf` 符号链接时跳过追加。激活后的设置及可选 `!include` 由 [nix-cn.nix](../home/nix-cn.nix) 管理。
 5. 缺少 `home-manager` 命令时，用 `nix profile add` 安装本仓库锁定的 `homeConfigurations.<架构>.config.programs.home-manager.package`。已有命令会复用。
 6. 用 `nix build --no-link` 构建本机 `activationPackage`。第 5、6 步都禁止更新锁文件。从产物中取得 jq、GNU mv、Bash 和 env，用 jq 核对引导阶段解析的字段。生成并校验首次安装的基线清单。此时尚未移动下列四个用户文件。
@@ -77,7 +77,7 @@
 
 ### 激活后
 
-重开终端或执行 `exec bash -l`。Home Manager 管理 Bash，并通过 [session.nix](../home/session.nix) 和[路径排序](portability.md#命令由谁提供)让用户 profile 优先于常见系统目录。登录 shell 匹配或已有对应 rc 文件时，才会为 zsh、fish 追加会话加载段。新的加载段有成对的 nix-roam 标记，已有加载段和链接形式的 rc 文件不会被改写。请重开交互终端。fish 无 bass 时只加载 profile 路径。
+重开终端或执行 `exec bash -l`。Home Manager 管理 Bash，并通过 [session.nix](../home/session.nix) 和[路径排序](portability.md#命令由谁提供)让用户 profile 优先于常见系统目录。登录 shell 匹配或已有对应 rc 文件时，才会为 zsh、fish 追加会话加载段。新的加载段有成对的 nix-roam 标记，[加载脚本](../home/session-loader.bash)保留已有段、符号链接、硬链接和不适合追加的 rc 文件。请重开交互终端。fish 无 bass 时只加载 profile 路径。
 
 日常使用 [roam](roam.md)。若只需手动切换且已装好 Home Manager，在仓库根运行 `home-manager switch --flake path:./.#x86_64-linux`，ARM64 换成 `aarch64-linux`。
 

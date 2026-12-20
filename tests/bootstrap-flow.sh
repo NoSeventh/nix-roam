@@ -8,6 +8,7 @@ export HOME="$work/home" XDG_STATE_HOME="$work/state" TRACE="$work/trace"
 export CLONE_DIR="$work/repo" FIXTURE="$work"
 bin="$work/bin"
 entry="$CLONE_DIR/bootstrap/bootstrap.sh"
+umask 022
 mkdir -p "$CLONE_DIR/bootstrap" "$bin" "$work/nix" "$HOME/.ssh"
 mkdir -p "$CLONE_DIR/packages/roam"
 cp "$repo"/packages/roam/{backup,lifecycle}.sh "$CLONE_DIR/packages/roam/"
@@ -21,7 +22,7 @@ for name in bootstrap linux user nix; do
 done
 # The host has no jq. Only the built Home Manager profile provides it.
 jq --arg dir "$HOME" '.homeDirectory=$dir' "$repo/tests/fixtures/meta-good/meta.json" > "$CLONE_DIR/meta.json"
-for cmd in cat cp df dirname grep head ln mkdir mv sed tee stat readlink sha256sum rmdir; do
+for cmd in cat cp df dirname grep head ln mkdir mv sed tee stat readlink sha256sum rmdir mktemp find; do
   ln -s "$(command -v "$cmd")" "$bin/$cmd"
 done
 ln -s "$BASH" "$bin/bash"
@@ -36,6 +37,16 @@ stub() {
   { printf '#!%s\nset -eu\n' "$BASH"; cat; } > "$1"
   chmod +x "$1"
 }
+# The private /etc fixture stands in for root-owned files, including in
+# unprivileged Nix builders. Keep all remaining stat fields real.
+mv "$bin/stat" "$work/stat"
+stub "$bin/stat" <<'EOF'
+if [ "$2" = %u ] && [[ "$3" = "$FIXTURE/etc"* ]]; then
+  echo "${ADMIN_UID:-0}"
+else
+  exec "$FIXTURE/stat" "$@"
+fi
+EOF
 stub "$bin/uname" <<'EOF'
 case "$1" in
   -s) echo Linux ;;
@@ -131,7 +142,11 @@ echo original > "$HOME/.ssh/config"
 echo original > "$HOME/.profile"
 ln -s missing "$HOME/.gitconfig"
 echo '{"modules":[]}' > "$CLONE_DIR/local.x86_64-linux.json"
+# shellcheck source=/dev/null
+source "$repo/tests/file-audit.sh"
+audit_begin "$work"
 run_case 0 "$entry" --check
+audit_end preflight
 [[ "$output" == *WSL2*local.x86_64-linux.json*".bashrc"* ]]
 [ ! -s "$TRACE" ]
 ARCH=aarch64 run_case 0 "$entry" --check aarch64-linux
@@ -166,6 +181,18 @@ LOGIN=other run_case 1 "$entry" --create-user
 [ ! -s "$TRACE" ]
 [ ! -d "$HOME/.config" ]
 
+# Even with an existing Nix, validate before it can open a special file.
+mkdir -p "$HOME/.config/nix"
+ln "$HOME/.bashrc" "$HOME/.config/nix/nix.conf"
+cp "$work/nix-stub" "$bin/nix"
+run_case 1 "$entry" --check
+test ! -s "$TRACE"
+run_case 1 "$entry"
+test ! -s "$TRACE"
+grep -qx original "$HOME/.bashrc"
+unlink "$bin/nix"
+unlink "$HOME/.config/nix/nix.conf"
+rmdir "$HOME/.config/nix" "$HOME/.config"
 # A pre-existing /nix must be a real empty directory owned by the user.
 touch "$work/nix/.hidden"
 run_case 1 "$entry" --check
@@ -176,7 +203,7 @@ rm "$work/nix/.hidden"
 mv "$work/nix" "$work/empty"
 ln -s "$work/empty" "$work/nix"
 run_case 1 "$entry" --check
-[[ "$output" == *不会接管* ]]
+[[ "$output" == *不会接管* ]] || { printf "%s\n" "$output" >&2; exit 1; }
 rm "$work/nix"
 mv "$work/empty" "$work/nix"
 
@@ -202,6 +229,7 @@ cp "$CLONE_DIR/bootstrap/user.sh" "$work/orig-user"
 sed -e 's/\[ ! -t 0 \]/false/' \
   -e 's/"$EUID"/1001/g' "$work/orig-user" > "$CLONE_DIR/bootstrap/user.sh"
 mkdir -p "$work/etc"
+chmod 755 "$work/etc"
 printf '[boot]\nsystemd=true\n' > "$work/etc/wsl.conf"
 for cmd in useradd usermod passwd; do
   stub "$bin/$cmd" <<'STUB'
@@ -289,7 +317,7 @@ nix build --no-link --no-update-lock-file --print-out-paths path:./.#homeConfigu
 hm switch -b backup --flake path:./.#x86_64-linux
 login' ]
 cmp "$work/before" "$work/managed"
-grep -q '首次激活已完成' "$XDG_STATE_HOME/nix-roam/linux-stamp.log"
+grep -q '首次激活已完成' "$XDG_STATE_HOME/nix-roam/"linux-stamp.*.log
 
 # Simulate a daemon socket in the copied scripts. No systemd, sudo, Git, curl,
 # host jq or host mv. An inaccessible store must not cause a reinstall.
@@ -331,6 +359,18 @@ cmp "$work/before" "$work/managed"
 MODE=multi run_case 0 "$entry" --configure-daemon
 if grep -q '^sudo ' "$TRACE"; then exit 1; fi
 
+# Unsafe administrative destinations fail before any privilege request.
+custom="$work/etc/nix/nix.custom.conf"
+ADMIN_UID=1234 MODE=multi run_case 1 "$entry" --configure-daemon
+if grep -q '^sudo ' "$TRACE"; then exit 1; fi
+ln "$custom" "$work/alias"
+MODE=multi run_case 1 "$entry" --configure-daemon
+if grep -q '^sudo ' "$TRACE"; then exit 1; fi
+unlink "$work/alias"
+chmod 777 "$work/etc/nix"
+MODE=multi run_case 1 "$entry" --configure-daemon
+if grep -q '^sudo ' "$TRACE"; then exit 1; fi
+chmod 755 "$work/etc/nix"
 # Preserve an existing administrator list. A repeat needs no privilege.
 custom="$work/etc/nix/nix.custom.conf"
 echo 'trusted-substituters = https://admin.example.org' > "$custom"

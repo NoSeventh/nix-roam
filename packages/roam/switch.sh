@@ -4,6 +4,7 @@
 cmd_switch() (
   local target u
   repo_check
+  life_check_inputs
   u="$(meta_username)"
   [ "$(id -un)" = "$u" ] \
     || die "当前用户是 $(id -un)，不是 $u；拒绝切换（本地用户名在 meta.json 单点定义）"

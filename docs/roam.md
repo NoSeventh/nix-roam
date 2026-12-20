@@ -22,7 +22,7 @@ nh home switch --diff always --configuration x86_64-linux path:./.
 - `roam doctor --offline` 跳过镜像探测，漂移比较使用 `nix eval --offline`。本机需已有锁定的 flake 输入，否则求值可能失败。
 - `roam flake --all` 在本地读锁文件。`roam update` 调用 `nix flake update` 并显示差异。可点名多个输入，交互回车、非交互 EOF 和 `--all` 都会选择全部输入。更新后单独验证、提交和切换。
 
-默认日志目录为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`，切换、体检、回滚和挂载操作各自记录日志。
+默认日志目录为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`，切换、体检、回滚和挂载操作各自记录日志。新日志默认 `0600`，文件名包含时间和随机后缀。详见[宿主文件保护](host-safety.md)。
 
 ## 配置备份
 
@@ -93,7 +93,7 @@ roam mnt status
 roam mnt stop
 ```
 
-启动时加锁防止重复挂载，严格检查主机密钥，最多等待约 15 秒确认成功。失败时检查日志目录的 `mnt.log` 和 `mnt-start-*.log`。`status` 用 `findmnt --nocanonicalize --types fuse.sshfs` 查询挂载表，不访问远端路径，未挂载时退出码为 1。
+[挂载目录准备脚本](../modules/mnt/prepare.bash)仅为新目录设置 `0755`，不修改原有目录权限。启动时加锁防止重复挂载，严格检查主机密钥，最多等待约 15 秒确认成功。失败时检查日志目录的 `mnt.log` 和 `mnt-start-*.log`。`status` 用 `findmnt --nocanonicalize --types fuse.sshfs` 查询挂载表，不访问远端路径，未挂载时退出码为 1。
 
 ## pre-push：验证推送快照
 

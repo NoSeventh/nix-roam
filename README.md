@@ -16,7 +16,9 @@ cd ~/nix-roam
 bash bootstrap/bootstrap.sh --check
 ```
 
-预检只读。确认 [meta.json](meta.json) 的 `username` 与 `id -un` 一致，家目录默认为 `/home/<用户名>`。如果家目录位置不同，在同一文件显式设置 `homeDirectory`。默认账号是 `xuqihao`，换账号需修改 `username`。另请核对 [Git 身份和远程账号](home/personal.nix)，并为已有配置保留一份独立备份。
+预检只读。请将密钥、令牌和项目的 `.env` 放在仓库外，`path:./.` 会包含 Git 忽略的文件。详见[宿主文件保护与回归测试](docs/host-safety.md)。
+
+确认 [meta.json](meta.json) 的 `username` 与 `id -un` 一致，家目录默认为 `/home/<用户名>`。如果家目录位置不同，在同一文件显式设置 `homeDirectory`。默认账号是 `xuqihao`，换账号需修改 `username`。另请核对 [Git 身份和远程账号](home/personal.nix)，并为已有配置保留一份独立备份。
 
 ```bash
 bash bootstrap/bootstrap.sh
