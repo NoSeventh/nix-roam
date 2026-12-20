@@ -38,12 +38,7 @@ uninstall_owner() {
   local previous link
   backup_read verify "$reference"
   [ "$(life_sha "$life_install")" = "$record_hash" ] || life_error '安装记录已变化'
-  jq -e --arg user "$(id -un)" --slurpfile manifest "$source_dir/manifest.json" '
-      .user==$user and (.generation|type=="string" and length>0) and
-      (if .origin=="baseline" then .reference=="baseline" and
-        (.previousGeneration // "-")==$manifest[0].generation
-       else .generation==$manifest[0].generation end)' "$life_install" >/dev/null ||
-    life_error '安装记录与原始环境不一致'
+  backup_check_record "$source_dir"
   if [ ! -f "$gen/nix-roam-scenarios-v1" ]; then
     jq -e --arg gen "$gen" '.generation==$gen and .origin=="adopted"' "$life_install" >/dev/null ||
       life_error '缺少 nix-roam 世代标记'

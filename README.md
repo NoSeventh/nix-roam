@@ -16,7 +16,7 @@ cd ~/nix-roam
 bash bootstrap/bootstrap.sh --check
 ```
 
-预检只读。请将密钥、令牌和项目的 `.env` 放在仓库外，`path:./.` 会包含 Git 忽略的文件。详见[宿主文件保护与回归测试](docs/host-safety.md)。
+预检只读。请将密钥、令牌和项目的 `.env` 放在仓库外，`path:./.` 会包含 Git 忽略的文件。安装前可按[宿主修改范围](docs/host-safety.md#宿主修改范围)核对写入条件和卸载后保留的内容。
 
 确认 [meta.json](meta.json) 的 `username` 与 `id -un` 一致，家目录默认为 `/home/<用户名>`。如果家目录位置不同，在同一文件显式设置 `homeDirectory`。默认账号是 `xuqihao`，换账号需修改 `username`。另请核对 [Git 身份和远程账号](home/personal.nix)，并为已有配置保留一份独立备份。
 
@@ -78,6 +78,7 @@ roam switch
 | 只构建本机配置 | `roam check --build` |
 | 应用配置或模块改动 | `roam switch` |
 | 对比当前世代、诊断环境 | `roam status`、`roam doctor`，跳过镜像探测用 `roam doctor --offline` |
+| [只读检查安装、备份、权限、链接和挂载](docs/host-safety.md#只读安全诊断) | `roam doctor --safety`，旧版可在检出根运行 `bash packages/roam.sh doctor --safety` |
 | 对照当前与发行版工具 | `roam doctor --path gcc ssh git` |
 | 临时使用宿主命令或 Bash | `roam native gcc --version`、`roam native`，用 `exit` 返回 |
 | [预览和恢复配置](docs/backup.md#从备份恢复配置) | `roam restore --list`、`roam restore <编号> --dry-run`、`roam restore <编号>` |
@@ -94,7 +95,7 @@ roam switch
 
 同一用户、同一状态目录下的写入操作互斥。遇到锁冲突先等待原命令结束，再重新预览。中断时请核对[写入锁与故障恢复](docs/host-safety.md#写入锁与故障恢复)。
 
-`roam update` 会改动 `flake.lock`，请检查差异、验证后单独提交。`roam gc` 默认使用 14 天的保留期限，删除的世代无法直接回滚。单用户 Nix 只用普通清理，`--system` 仅供管理员维护的多用户安装使用。列出和校验备份、`native`、`doctor --path`、`info`、`rollback`、`gc` 和 `mnt` 可在仓库外使用。详见 [roam 命令手册](docs/roam.md)。
+`roam update` 会改动 `flake.lock`，请检查差异、验证后单独提交。`roam gc` 默认使用 14 天的保留期限，删除的世代无法直接回滚。单用户 Nix 只用普通清理，`--system` 仅供管理员维护的多用户安装使用。列出和校验备份、`native`、`doctor --path`、`doctor --safety`、`info`、`rollback`、`gc` 和 `mnt` 可在仓库外使用。详见 [roam 命令手册](docs/roam.md)。
 
 ## 维护与验证
 

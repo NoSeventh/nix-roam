@@ -49,6 +49,7 @@ readonly_case() {
 }
 readonly_case info
 readonly_case doctor --path bash
+readonly_case doctor --safety
 readonly_case backup --dry-run
 readonly_case backup --list
 readonly_case module migrate --dry-run
@@ -63,6 +64,7 @@ count=$((count+1))
 cli backup --list
 id="$(cut -f1 "$work/report")"
 readonly_case backup --verify
+readonly_case doctor --safety
 readonly_case restore --list
 unlink "$HOME/.bashrc"
 readonly_case restore "$id" --dry-run

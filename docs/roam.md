@@ -2,7 +2,7 @@
 
 [roam.sh](../packages/roam.sh) 显式加载 [命令文件](../packages/roam/)。[roam.nix](../packages/roam.nix) 将命令目录固定到 Nix store，和 Bash 补全一起安装。`jq`、`nh` 等由 CLI 列表提供，Home Manager 命令由引导脚本安装。切换前可直接执行 `bash packages/roam.sh <命令>` 使用检出中的版本。
 
-[core.sh](../packages/roam/core.sh) 统一校验架构、目标和日志路径。[switch.sh](../packages/roam/switch.sh) 负责登录用户检查与切换。[diagnostics.sh](../packages/roam/diagnostics.sh) 提供 `info`、`status`、`doctor`，后两者分别读取一次世代列表，再用[同一套比较逻辑](../packages/roam/generations.sh)核对当前配置。
+[core.sh](../packages/roam/core.sh) 统一校验架构、目标和日志路径。[switch.sh](../packages/roam/switch.sh) 负责登录用户检查与切换。[diagnostics.sh](../packages/roam/diagnostics.sh) 提供 `info`、`status`、`doctor`，其中 `status` 和常规体检分别读取一次世代列表，再用[同一套比较逻辑](../packages/roam/generations.sh)核对当前配置。
 
 在仓库根运行 `bash tests/roam-functions.sh` 可执行全部 roam 命令测试。各组也能独立运行，例如 `bash tests/roam-modules.sh` 和 `bash tests/roam-generations.sh`。
 
@@ -19,10 +19,11 @@ nh home switch --diff always --configuration x86_64-linux path:./.
 - `roam check` 默认求值本机输出。`roam check x86_64-linux aarch64-linux` 并行求值、按输入顺序报告，全部完成后返回汇总状态。`--build` 串行执行 `nix build --no-link`，跨架构构建需要对应的构建环境。
 - `roam status` 将检出求值所得的激活路径与 `home-manager generations` 的当前及历史路径比较。检出匹配历史世代时，可能做过回滚或回退过代码。若 Home Manager 已登记新世代，但 `$XDG_STATE_HOME/home-manager/gcroots/current-home`（默认在 `~/.local/state` 下） 仍指向上一代，会报告激活记录不一致。此时 `doctor` 返回失败，请核对上次切换日志，按需完成[旧版迁移](bootstrap.md#旧版-linux-迁移)再切换。
 - `roam doctor` 额外检查[命令来源](portability.md#命令由谁提供)、用户名、磁盘空间、世代数量和镜像响应。找不到必需命令会失败，用户或项目覆盖命令只提醒。检查失败时返回非零。
+- [`roam doctor --safety`](host-safety.md#只读安全诊断) 可在仓库外检查本机安装、备份、事务、日志和 token 权限、激活登记、托管链接、加载段及挂载表。只读、离线、无日志，不执行 Nix。提醒返回 0，出现失败项返回 1。与 `--offline`、`--path` 分开使用。
 - `roam doctor --offline` 跳过镜像探测，漂移比较使用 `nix eval --offline`。本机需已有锁定的 flake 输入，否则求值可能失败。
 - `roam flake --all` 在本地读锁文件。`roam update` 调用 `nix flake update` 并显示差异。可点名多个输入，交互回车、非交互 EOF 和 `--all` 都会选择全部输入。更新后单独验证、提交和切换。
 
-默认日志目录为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`，切换、体检、回滚和挂载操作各自记录日志。新日志默认 `0600`，文件名包含时间和随机后缀。详见[宿主文件保护](host-safety.md)。
+默认日志目录为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`，切换、常规体检（含 `--offline`）、回滚和挂载启停会记录日志。新运行日志默认 `0600`，文件名包含时间和随机后缀。详见[宿主文件保护](host-safety.md)。
 
 切换、回滚、依赖更新、实际 GC 和挂载启动都受[共享写入锁](host-safety.md#写入锁与故障恢复)保护。切换、回滚和挂载操作中，如果底层命令成功但日志管道失败，`roam` 提示原命令退出码并返回 74。先核对世代或挂载状态，再决定是否需要重试。命令自身出错时保留原退出码。
 

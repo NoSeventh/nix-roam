@@ -50,7 +50,7 @@ _roam()
                 list="--dry-run --adopt --list --verify --help"
                 ;;
             doctor)
-                list="--offline --path"
+                list="--offline --path --safety"
                 ;;
             switch | status | info | native | help)
                 # 无自有补全（switch 透传 nh，不猜第三方旗标）

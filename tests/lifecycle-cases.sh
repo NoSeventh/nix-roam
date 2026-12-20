@@ -72,6 +72,8 @@ interrupted_removal() (
   test ! -e "$HOME/.nix-profile/bin/roam"
   test -L "$HOME/.bashrc"
   test -d "$state/transactions/uninstall.pending"
+  if PATH=/usr/bin:/bin /bin/bash packages/roam.sh doctor --safety > /tmp/pending; then exit 1; fi
+  grep -q "uninstall --resume --dry-run" /tmp/pending
   PATH=/usr/bin:/bin /bin/bash packages/roam.sh uninstall --resume --dry-run
   test -L "$HOME/.bashrc"
   PATH=/usr/bin:/bin /bin/bash packages/roam.sh uninstall --resume --yes
@@ -91,11 +93,15 @@ legacy_case() {
   "$generation/activate"
   export PATH="$HOME/.nix-profile/bin:/usr/bin:/bin"
   if bash packages/roam.sh uninstall --yes; then exit 1; fi
+  bash packages/roam.sh doctor --safety > /tmp/legacy
+  grep -q "backup --adopt --dry-run" /tmp/legacy
   bash packages/roam.sh backup --adopt --dry-run
   test ! -e "$state/installation.json"
   bash packages/roam.sh backup --adopt
   bash packages/roam.sh backup --adopt
   test ! -e "$state/baseline"
+  bash packages/roam.sh doctor --safety > /tmp/adopted
+  grep -q "已接管旧安装" /tmp/adopted
   test "$(bash packages/roam.sh backup --list | wc -l)" = 1
   bash packages/roam.sh uninstall --dry-run
   interrupted_removal

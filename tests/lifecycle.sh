@@ -130,6 +130,12 @@ ssh-agent -a /tmp/fixture.sock bash -ec '
 '
 
 audit_begin /tmp
+roam doctor --safety > /tmp/safety.log || { cat /tmp/safety.log; exit 1; }
+audit_end safety
+assert_clean /tmp/safety.log
+grep -q "安装记录与首次基线匹配" /tmp/safety.log
+grep -q "0 项失败 / 0 项提醒" /tmp/safety.log || { cat /tmp/safety.log; exit 1; }
+audit_begin /tmp
 roam doctor --offline >/tmp/doctor.log
 audit_end doctor '.local/state/nix-roam/doctor-*.log' .cache/nix '.cache/nix/*'
 roam backup --verify
@@ -206,6 +212,8 @@ login_snapshot >/tmp/login.after
 diff -u /tmp/login.before /tmp/login.after
 bash packages/roam.sh uninstall --yes
 export PATH="$tools:$PATH"
+bash packages/roam.sh doctor --safety > /tmp/removed.log
+grep -q "已有完整卸载回执" /tmp/removed.log
 jq -Sc '.elements' "$profile" | cmp - "$HOME/others"
 printf 'export FIXTURE_RC=zsh\n#later\n' | cmp - "$HOME/.zshrc"
 printf 'set -gx FIXTURE_RC fish\n' | cmp - "$HOME/.config/fish/config.fish"

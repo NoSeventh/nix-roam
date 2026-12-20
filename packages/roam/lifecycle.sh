@@ -81,7 +81,7 @@ life_redact() {
 [已隐藏私钥]' -e "\\~$(life_secret_pattern)~Is/.*/[已隐藏敏感配置]/"
 }
 
-life_init() {
+life_paths() {
   case "$1" in
     x86_64-linux|aarch64-linux) life_host="$1" ;;
     *) life_error '无法识别备份目标架构' ;;
@@ -94,6 +94,10 @@ life_init() {
   life_pending="$life_tx/restore.pending"
   life_removal="$life_tx/uninstall.pending"
   life_removed="$life_tx/uninstalled"
+}
+
+life_init() {
+  life_paths "$1"
   life_path "$life_root"
   case "$life_root/" in
     /nix/store/*) life_error '拒绝写入 Nix store' ;;

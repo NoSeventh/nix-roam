@@ -29,7 +29,7 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
 - `roam` is the maintenance entry. Do not restore `hms` or `nrs` aliases.
   Keep the login-user guard before `nh home switch --diff always --configuration <system> path:./.`.
   Commands touching the repository require its root. `rollback`, `gc`, `mnt`,
-  `info`, `native`, `doctor --path`, `backup --list`, `backup --verify` and
+  `info`, `native`, `doctor --path`, `doctor --safety`, `backup --list`, `backup --verify` and
   `restore --list` work outside it. Native commands use
   host bin/sbin directories and a fresh environment. Never execute inspected
   programs in `doctor --path`. See [docs/roam.md](docs/roam.md).
@@ -129,10 +129,12 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   before detaching. Preserve other profiles, numbered generations, native
   edits and backups. Keep recovery available from the checkout even after
   roam leaves PATH. Never exercise removal against the real HOME.
-- Keep [host file guards](docs/host-safety.md) and the isolated change
-  audit aligned with each write. Use private unique logs. Keep tokens out of
-  logs, backups and path flake inputs. Verify existing destinations before
-  appending. Never chmod an existing mount point.
+- Keep [host file guards and the write inventory](docs/host-safety.md) and
+  the isolated change audit aligned with each write. Keep `doctor --safety`
+  read-only without a log, writer lock, Nix, network or repository requirement.
+  Check mount status from the mount table only. Use private unique logs.
+  Keep tokens out of logs, backups and path flake inputs. Verify existing
+  destinations before appending. Never chmod an existing mount point.
 - Use the lifecycle writer lock for profile changes, configuration writes,
   updates, actual GC and SSHFS startup. Keep previews, mount status and stop
   available. Never reclaim a stale lock automatically.

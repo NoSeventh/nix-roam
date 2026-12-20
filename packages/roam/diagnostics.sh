@@ -136,12 +136,11 @@ doctor_mount() {
 cmd_doctor() (
   if [ "${1:-}" = --path ]; then shift; doctor_path "$@"; return; fi
   local log fails=0 warns=0 have_generations=false u parts avail_k avail_g subs s code gens oldest
-  [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ "$1" = --offline ]; } || die '用法：roam doctor [--offline | --path [命令名...]]'
-  repo_check
-  life_check_inputs
-  log="$(new_log doctor)" || return 1
+  [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [[ "$1" = --offline || "$1" = --safety ]]; } ||
+    die '用法：roam doctor [--offline | --safety | --path [命令名...]]'
+  log=''
   out() {
-    printf '%s\n' "$*" | life_redact | tee -a "$log"
+    if [ -z "$log" ]; then printf '%s\n' "$*"; else printf '%s\n' "$*" | life_redact | tee -a "$log"; fi
   }
   ok() {
     out "  ✓ $*"
@@ -154,6 +153,15 @@ cmd_doctor() (
     out "  ✗ $*"
     fails=$((fails + 1))
   }
+  if [ "${1:-}" = --safety ]; then
+    doctor_safety
+    out "结果：$fails 项失败 / $warns 项提醒（只读，未写日志）"
+    [ "$fails" -eq 0 ]
+    return
+  fi
+  repo_check
+  life_check_inputs
+  log="$(new_log doctor)" || return 1
   out "roam doctor — $(date '+%F %T')（Home Manager，$(uname -srm)）"
   doctor_profile
   doctor_mount /dev/fuse

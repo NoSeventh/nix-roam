@@ -8,6 +8,8 @@ ls -lt "${XDG_STATE_HOME:-$HOME/.local/state}"/nix-roam/linux-*.log
 
 先看失败前最后一个 `N/7` 标记。预检和获取仓库阶段没有安装日志，请看终端输出。分享日志前隐去个人信息。
 
+已有安装或上次操作中断时，可在检出根运行 `bash packages/roam.sh doctor --safety`。它按[只读安全诊断](host-safety.md#只读安全诊断)检查当前账号的安装记录、备份、事务、权限和托管状态。看到写入锁时先等正在运行的命令结束，避免并发修复。
+
 ## 卸载中断或重装
 
 当前 Bash 找不到已缓存的旧命令时先用 `hash -r`。请保留原检出和历史世代，在仓库根运行 `bash packages/roam.sh uninstall --resume --dry-run`。参见[中断后继续](uninstall.md#中断后继续)和[完成和重装](uninstall.md#完成和重装)。未完成的卸载会阻止重新引导。

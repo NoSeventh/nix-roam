@@ -24,6 +24,8 @@ source "$roam_lib_dir/switch.sh"
 # shellcheck source=/dev/null
 source "$roam_lib_dir/diagnostics.sh"
 # shellcheck source=/dev/null
+source "$roam_lib_dir/safety.sh"
+# shellcheck source=/dev/null
 source "$roam_lib_dir/rollback.sh"
 # shellcheck source=/dev/null
 source "$roam_lib_dir/gc.sh"

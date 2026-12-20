@@ -91,6 +91,16 @@ backup_check() {
   [ "$found" = "$count" ] || life_error "备份中有未知文件：$id"
 }
 
+# Call only after backup_read has verified the referenced manifest.
+backup_check_record() {
+  jq -e --arg user "$(id -un)" --slurpfile manifest "$1/manifest.json" '
+      .user==$user and (.generation|type=="string" and length>0) and
+      (if .origin=="baseline" then .reference=="baseline" and
+        (.previousGeneration // "-")==$manifest[0].generation
+       else .generation==$manifest[0].generation end)' "$life_install" >/dev/null ||
+    life_error '安装记录与原始环境不一致'
+}
+
 backup_install_record() (
   umask 077
   local dir="$1" gen="$2" tmp

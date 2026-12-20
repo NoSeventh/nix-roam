@@ -4,6 +4,15 @@
 
 多系统时期的完整记录可在有提交历史的检出中用 `git show b393582:docs/VALIDATION.md` 查阅。旧版实现见 `d4e6df9`。主线从下方 2026-12-18 的迁移开始。
 
+## 2026-12-20 第五轮 5.6 和 5.8  只读安全诊断与宿主修改范围
+
+Gentoo Linux 2.18、WSL2 x86_64、独立单用户 Nix 2.35.2，无 `/etc/NIXOS`。在真实账号分别用检出源码和仓库外的新构建命令运行 `doctor --safety`。当前仍为第 23 代，Home Manager 登记、profile 与 20 个托管链接匹配。0 项失败，2 项提醒。旧安装没有安装记录，另有 183 份历史日志和一个 `mnt.lock` 为 `0644`。从挂载表识别到 SSHFS。未接管、改权限、清锁、激活或操作挂载。本机选配和 `flake.lock` 校验和未变。
+
+- `bash tests/run-all.sh` 通过 820 项。诊断专项 40 项覆盖仓库外执行、禁止调用外部管理命令、特殊文件与链接、备份损坏、记录身份和摘要、事务与锁、加载段、profile 不一致、挂载类型及输出脱敏。文件审计共 19 项，含创建快照前后的只读检查。补全、Bash 语法和 ShellCheck 通过。
+- 用暂存代码的隔离 Git 快照运行 `bash tests/lifecycle.sh --legacy-generation <第 23 代路径>`。断网 Bubblewrap、临时 HOME 和 Nix 写入层中通过存储故障、独立 Home Manager、旧版接管、空白环境及已有配置五组场景。验证首次激活后的诊断无写入、模拟凭据不出现在报告、卸载中断后仅用宿主 PATH 可识别续做命令，以及正常卸载后的回执。
+- 两架构默认激活包及所有 checks 求值通过。x86_64 默认和本机八模块均构建并通过受限 PATH 检查，含 `doctor --safety`。对比 `66b725f`，托管文件内容一致，非隐藏 bin 条目分别为 284 和 423，仅 `roam` 指向新产物。ARM64 仅求值。未进行真实提权、多用户 daemon 安装、图形会话、远端连接或全模块组合重建。
+- `nix flake check`、`nix flake check --offline --all-systems --no-build`、20 项真实 Nix 推送快照测试、文档链接与差异检查通过。对照引导脚本、模块和构建产物核对[宿主修改范围](host-safety.md#宿主修改范围)，列出写入条件及卸载后保留项。
+
 ## 2026-12-20 第五轮 5.5D 和 5.5E  并发、中断与卸载前后对照
 
 Gentoo Linux 2.18、WSL2 x86_64、独立单用户 Nix 2.35.2，无 `/etc/NIXOS`。真实账号仍为第 23 代，选配和 `flake.lock` 校验和未变。测试用的 zsh 和 fish 取自锁定的稳定版输入，未添加到日常 profile。没有在真实 HOME 激活、卸载、提权、执行 GC 或连接 SSHFS。

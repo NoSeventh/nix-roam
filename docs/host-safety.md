@@ -15,6 +15,57 @@
 
 例如，`nix.conf` 和个人模板若是同一文件的两个硬链接，引导会停止。先核对 `stat` 输出中的链接数、权限和属主，再决定是否为这份配置制作独立副本。对已由 Home Manager 接管的链接请保留原有管理方式。
 
+## 只读安全诊断
+
+在任意目录运行 `roam doctor --safety`。旧版命令尚未升级或卸载后已不在 PATH 时，在新版检出根运行 `bash packages/roam.sh doctor --safety`。无需先切换、迁移或接管。
+
+[诊断脚本](../packages/roam/safety.sh)只读检查本机当前账号的状态，不获取写入锁，不写日志，不调用 Nix、Home Manager、Git、sudo 或 SSH，不探测镜像，不执行被检查的程序。它不依赖仓库选配，也不遍历家目录。它会读取备份做完整性校验，备份多时可能耗时。日志与 GitHub token 只查文件属性，报告不包含 rc 内容、profile 私有 URL、挂载源和备份正文。
+
+| 检查 | 如何理解和处理 |
+|---|---|
+| 实际世代与登记 | 比较 `current-home`、Home Manager 编号登记和 Nix v3 profile 的 `home-manager-path`。正常切换不会要求当前世代等于首次安装世代。发生不一致时先核对切换日志，回到检出运行 `roam status` |
+| 托管文件与 shell | 只用当前世代的 `home-files` 清单比对链接，缺失、用户接管或无法安全核对会提醒。检查 zsh、fish 现行及旧版加载段是否完整且唯一。先核对自己的修改，勿直接覆盖 |
+| 安装与备份 | 核对账号、架构、家目录、原始世代关系、清单及内容摘要。旧安装可先[预览接管](backup.md#已有安装)。缺少原件时接管无法补出基线。校验失败请用 `roam backup --verify` 定位，保留现场 |
+| 事务与锁 | 检查引导暂存、恢复或卸载中断、卸载回执及写入锁。按提示在原检出预览续做。仅凭锁目录无法判定进程已退出，先按[故障恢复](#写入锁与故障恢复)核对 |
+| 权限 | 检查状态目录、日志、`mnt.lock` 与可选 GitHub token。历史日志较宽仅提醒。组或其他用户可写的日志、日志链接或不安全的 token 会报错。先确认属主、链接数及文件用途 |
+| 挂载 | 只读挂载表，比较默认挂载点和当前自定义位置，区分 SSHFS、其他文件系统和未挂载。挂载存在时请在卸载前单独处理。不会访问挂载点、尝试认证或测试远端可用性 |
+
+只有通过和提醒时退出 **0**，发现失败项时退出 **1**。无安装记录的旧环境、非标准 profile、用户改动、工具缺失导致的跳过都可能只有提醒。缺少 jq 时无法核对 JSON 和加载段，缺少 findmnt 时无法确认挂载。执行期间有写入时结果可能变化，请等操作完成后复查。检查范围限于上述本机用户状态，不验证系统级配置、历史归档、仓库漂移或是否满足全部卸载条件。准备卸载仍需运行 [`roam uninstall --dry-run`](uninstall.md)。
+
+## 宿主修改范围
+
+**安全卸载只解除当前用户的 nix-roam 管理。** 表中 `STATE` 指 `${XDG_STATE_HOME:-$HOME/.local/state}`，`R` 指 `STATE/nix-roam`。使用默认 XDG 路径举例。第三方安装器可能随版本调整文件列表，系统侧以实际安装记录为准。
+
+### 安装与系统设置
+
+| 位置 | 何时、由谁写入 | 安全卸载后 |
+|---|---|---|
+| 检出目录，远程入口默认 `~/nix-roam` | 远程引导克隆或解压。已有匹配克隆直接复用 | 保留检出和 Git 历史 |
+| 宿主账号、家目录、sudo 或 wheel 组 | 仅缺少目标用户且显式 `--create-user` 并交互确认时建号、设置密码和尝试复制检出。加入管理组另需 `--grant-admin` | 保留账号、组及文件 |
+| `/etc/wsl.conf` | WSL2 建号另给 `--wsl-default` 时合并默认用户。已有文件先存为同目录 `.bak-时间戳` | 保留配置及备份 |
+| `/nix`、store、构建账号、daemon 和系统服务 | 全新安装时按[安装模式](bootstrap.md#安装模式)新装。单用户安装可能提权新建 `/nix`，不接管已有目录。多用户安装器可创建系统账号、服务及 shell 初始化配置 | 保留 Nix、服务及其系统改动 |
+| `/etc/nix/nix.conf`、`/etc/nix/nix.custom.conf` | 全新多用户安装或为已有 daemon 指定 `--configure-daemon` 时按需补充 include、缓存信任与公钥。保留原列表，不授予通用可信用户权限 | 保留，修改前请联系管理员 |
+
+### 用户环境与日常操作
+
+下表的“解除链接”仅适用于仍精确指向当前世代的链接。只在[基线](backup.md)有通过校验的普通文件且目标空闲时还原内容和权限。旧版接管快照、原符号链接、被排除的敏感文件和旁边的备份都不自动用作原件。保留用户替换的文件、其他链接和目录。
+
+| 位置 | 何时、由谁写入 | 安全卸载后 |
+|---|---|---|
+| `~/.nix-profile`、`STATE/nix/profiles/`、`STATE/home-manager/gcroots/current-home` | Nix 安装及引导可能添加独立 Home Manager CLI。激活、切换或回滚登记软件包与世代 | 只移除匹配的 `home-manager-path`、当前 HM 登记与激活指针，保留独立软件及编号世代 |
+| `~/.config/nix/nix.conf`、同目录 `github-access-tokens.conf` | 引导按模式补充缓存、flakes、可选 include，交互输入才写独立 token 文件。激活后托管 `nix.conf` | 解除配置链接，保留独立 token 文件。恢复的旧配置可能不再引用它 |
+| `~/.bashrc`、`~/.profile`、`~/.bash_profile`、`~/.gitconfig`、`~/.config/git/config`、`~/.ssh/config` | [引导](bootstrap.md#备份与恢复)移走四个冲突原件，HM 另处理冲突并托管 Bash、XDG Git 和 SSH 配置。私钥及 known_hosts 不由此配置接管 | 解除链接，另检查仍缺失的 `.gitconfig`。保留 `.bak-*`、`.backup` 和 `.backup-*` |
+| `~/.zshrc`、`~/.config/fish/config.fish` | 激活时为已使用的 shell 追加会话加载段 | 仅移除确认属于本次管理且完整唯一的段，保留原有、重复或修改过的内容 |
+| `~/.config/` 下的 nvim、helix、btop、fastfetch、Starship、environment.d 和 systemd/user 等 | HM 激活用户配置与会话环境。实际清单见该世代 `home-files` | 解除链接，保留应用数据。重开终端或重新登录以刷新会话 |
+| `~/.npm-global`、PATH 与 npm 环境变量 | 激活准备用户前缀，会话设置命令顺序和 registry。保留可写的 `~/.npmrc` | 保留目录和 npm 自装内容 |
+| 终端配置、`~/.config/fcitx5/`、`~/.config/autostart/`、`~/.local/share/fcitx5/rime/` | 仅选配 `terminals` 或 `input-method` 后托管对应配置、用户自启动文件或 Rime 补丁 | 解除链接，保留学习词库等数据，不终止已运行的进程 |
+| `~/mnt/juno`、`R/mnt.log`、`R/mnt.lock` | 选配 `mnt` 后激活准备目录，交互 Bash 尝试启动 SSHFS。也可手动启动并指定其他位置 | 有挂载时停止卸载，需单独处理。保留目录、日志和锁文件 |
+| `R/installation.json`、`baseline/`、`snapshots/`、`transactions/`、`backups/` 和日志 | 引导、接管、备份、恢复、卸载、迁移及维护命令按需创建。恢复只写[允许的普通文件](backup.md#从备份恢复配置)和匹配选配 | 保留备份、记录与回执，重装时归档上轮安装记录 |
+| 检出中的 `local.<架构>.json`、`flake.lock` | 选配命令、显式迁移或恢复修改前者，依赖更新修改后者 | 均保留 |
+| `~/.cache/`、`~/.nix-defexpr/`、`~/.local/share/home-manager/`、store 和历史世代 | Nix、HM 会写入缓存、channel 链接、新闻记录等。单独执行 GC 可删除历史世代和无引用路径，系统清理需额外指定 `--system` | 不自动清理缓存或运行 GC，已回收内容不会恢复 |
+
+引导失败只尝试回放本次移走且原位置仍空的文件。已完成的系统操作、安装器副作用和已经成功的激活可能继续保留。详见[按阶段排障](troubleshooting.md)及[卸载边界](uninstall.md)。
+
 ## 凭据与 Nix 输入
 
 **将真实凭据放在检出目录之外。** `path:./.` 会包含 Git 忽略的文件。仓库的 [Git 忽略规则](../.gitignore)只减少意外暂存，不会移除已跟踪的文件或清理历史。
@@ -39,6 +90,7 @@
 
 `bash tests/run-all.sh` 和 `nix flake check` 均包含以下测试。它们使用临时 HOME、模拟凭据和本地替身。
 
+- [只读诊断](../tests/roam-safety.sh)在仓库外模拟 profile、托管链接、备份损坏、残留事务、特殊文件和挂载表，检查退出码、敏感输出及意外调用。
 - [文件变化审计](../tests/host-audit.sh)对比操作前后的相对路径、类型、权限、UID、GID、链接数、链接目标和普通文件 SHA-256。只读命令要求无变化，写入命令仅允许列明的路径。测试会主动修改样例文件，验证审计能发现偏差。
 - [权限边界](../tests/host-boundaries.sh)覆盖不同 umask、中文和空格状态路径、链接、FIFO、只读文件、shell 加载段及挂载目录。可用状态目录的路径规则与引导对登录家目录的命名限制各自独立。
 - [凭据保护](../tests/host-secrets.sh)动态生成标记，检查输入、轮换、模拟更名失败、命令输出、日志、快照、临时 Git 索引和调用 Nix 前的拒绝行为。
@@ -47,7 +99,7 @@
 
 ## 隔离生命周期测试
 
-可选的 `bash tests/lifecycle.sh` 在断网 Bubblewrap 中使用 Git HEAD 副本、临时 HOME 和 Nix 写入层。它审计真实引导、离线诊断、切换、卸载预览与执行，检查模拟凭据未进入 flake 源副本、激活脚本、生成的 Nix 配置或状态目录。运行条件见[隔离测试说明](backup.md#验证方法)。
+可选的 `bash tests/lifecycle.sh` 在断网 Bubblewrap 中使用 Git HEAD 副本、临时 HOME 和 Nix 写入层。它审计真实引导、只读安全诊断、离线诊断、切换、卸载预览与执行，检查模拟凭据未进入 flake 源副本、激活脚本、生成的 Nix 配置或状态目录。运行条件见[隔离测试说明](backup.md#验证方法)。
 
 审计比较操作结束后的状态，不记录创建后又删除的临时文件，也不遍历链接目标或其他文件系统。它只用于隔离测试，不会在日常操作中扫描用户家目录。
 
