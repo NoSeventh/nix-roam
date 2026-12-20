@@ -40,7 +40,7 @@ native_path() { printf '%s' "$sys/bin"; }
 gcr() { # standalone 语义跑 cmd_gc，调用记录落 GCLOG_FILE
   (
     PATH="$STUBGC:$PATH"
-    export GC_LOG="$GCLOG_FILE"
+    export GC_LOG="$GCLOG_FILE" XDG_STATE_HOME="$WORK/gc-state"
     : >"$GC_LOG"
     cmd_gc "$@"
   )

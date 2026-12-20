@@ -24,6 +24,8 @@ nh home switch --diff always --configuration x86_64-linux path:./.
 
 默认日志目录为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`，切换、体检、回滚和挂载操作各自记录日志。新日志默认 `0600`，文件名包含时间和随机后缀。详见[宿主文件保护](host-safety.md)。
 
+切换、回滚、依赖更新、实际 GC 和挂载启动都受[共享写入锁](host-safety.md#写入锁与故障恢复)保护。切换、回滚和挂载操作中，如果底层命令成功但日志管道失败，`roam` 提示原命令退出码并返回 74。先核对世代或挂载状态，再决定是否需要重试。命令自身出错时保留原退出码。
+
 ## 配置备份
 
 在检出根用 `roam backup --dry-run` 预览，再用 `roam backup` 保存快照。首次接管旧机器请先阅读[备份与接管说明](backup.md)。`roam backup --list` 和 `roam backup --verify` 可在仓库外运行。备份不激活配置，世代回滚仍使用 `roam rollback`。
@@ -93,7 +95,7 @@ roam mnt status
 roam mnt stop
 ```
 
-[挂载目录准备脚本](../modules/mnt/prepare.bash)仅为新目录设置 `0755`，不修改原有目录权限。启动时加锁防止重复挂载，严格检查主机密钥，最多等待约 15 秒确认成功。失败时检查日志目录的 `mnt.log` 和 `mnt-start-*.log`。`status` 用 `findmnt --nocanonicalize --types fuse.sshfs` 查询挂载表，不访问远端路径，未挂载时退出码为 1。
+[挂载目录准备脚本](../modules/mnt/prepare.bash)仅为新目录设置 `0755`，不修改原有目录权限。启动和验证期间持有共享写入锁，另用 `flock` 防止重复挂载。启动后释放两把锁。连接严格检查主机密钥，最多等待约 15 秒确认成功。失败时检查日志目录的 `mnt.log` 和 `mnt-start-*.log`。`status` 用 `findmnt --nocanonicalize --types fuse.sshfs` 查询挂载表，不访问远端路径，未挂载时退出码为 1。
 
 ## pre-push：验证推送快照
 

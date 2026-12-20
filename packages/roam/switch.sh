@@ -4,7 +4,6 @@
 cmd_switch() (
   local target u
   repo_check
-  life_check_inputs
   u="$(meta_username)"
   [ "$(id -un)" = "$u" ] \
     || die "当前用户是 $(id -un)，不是 $u；拒绝切换（本地用户名在 meta.json 单点定义）"
@@ -16,5 +15,6 @@ cmd_switch() (
   # 以锁定 nixpkgs 的实际行为为准）。path:./. 引用 = 含本机 local 选配的视图。
   life_init "$target"
   life_lock
+  life_check_inputs
   run_logged switch nh home switch --diff always --configuration "$target" path:./. "$@"
 )

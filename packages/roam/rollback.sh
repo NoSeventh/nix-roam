@@ -73,11 +73,14 @@ cmd_rollback() (
     printf 'from : %s\n' "$seg_cur"
     printf 'to   : %s\n' "$seg_tgt"
     printf -- '----------------------------------------\n'
-  } >"$log"
+  } >"$log" || return 74
+  local -a result
   set +e
   "${GEN_PATHS[$target_idx]}/activate" 2>&1 | life_redact | tee -a "$log"
-  rc=${PIPESTATUS[0]}
+  result=("${PIPESTATUS[@]}")
   set -e
+  logged_status "${result[@]}" || return $?
+  rc="${result[0]}"
   if [ "$rc" -eq 0 ]; then
     printf 'roam: 已回滚到 id %s（roam status 查看；roam switch 回到检出）\n' "${GEN_IDS[$target_idx]}"
   else

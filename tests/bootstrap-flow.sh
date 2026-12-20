@@ -111,6 +111,7 @@ echo "hm $*" >> "$TRACE"
 [ ! -f "$HOME/.bashrc" ]
 case "${FAIL_AT:-}" in
   switch) exit 43 ;;
+  HUP|INT|TERM) kill -s "$FAIL_AT" "$PPID"; exit 1 ;;
   occupied)
     echo new > "$HOME/.bashrc"
     ln -s missing "$HOME/.profile"
@@ -285,6 +286,17 @@ jq -e '.kind=="baseline" and .hadNix==false and .hadHomeManager==false and
   any(.files[]; .path==".gitconfig" and .type=="link")' "$manifest" >/dev/null
 cmp "$HOME/.bashrc" "$state/baseline/files/0"
 cp "$manifest" "$work/baseline-copy"
+# Deliver a real signal after bootstrap has moved this run's dotfiles.
+for pair in HUP:129 INT:130 TERM:143; do
+  FAIL_AT="${pair%:*}" run_case "${pair#*:}" "$entry"
+  test ! -e "$state/installation.json"
+  test ! -e "$state/transactions/writer.lock"
+  for f in .bashrc .profile .ssh/config; do
+    grep -qx original "$HOME/$f"
+    test ! -e "$HOME/$f.bak-stamp"
+  done
+  cmp "$manifest" "$work/baseline-copy"
+done
 FAIL_AT=switch run_case 43 "$entry"
 test ! -e "$state/installation.json"
 test ! -e "$state/transactions/writer.lock"

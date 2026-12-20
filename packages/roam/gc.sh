@@ -69,7 +69,7 @@ gc_system_tools() {
   die 'gc: 未找到由 root 管理的系统 nix-collect-garbage，未执行清理'
 }
 
-cmd_gc() {
+cmd_gc() (
   local period=14d policy=age policy_set=false system_gc=false dry_run=false
   local os_name environment gc_bin
   local gc_args gc_admin gc_sudo
@@ -106,9 +106,6 @@ cmd_gc() {
     die 'gc: 请去掉外层 sudo，以便先清理你自己的 Home Manager 世代；需要时 gc 会调用 sudo'
   fi
 
-  if [ "$dry_run" = false ] && life_present "$(state_dir)/transactions/uninstall.pending"; then
-    die '卸载尚未完成，请先续做，保留恢复所需的世代'
-  fi
   # 不依赖 sudo 的 PATH；也兼容尚未加载 Nix shell 环境的终端。
   gc_bin="$(type -P nix-collect-garbage || true)"
   if [ -z "$gc_bin" ]; then
@@ -124,6 +121,10 @@ cmd_gc() {
   [ -n "$gc_bin" ] || die 'gc: 未找到 nix-collect-garbage，请先安装 Nix 或加载 Nix 环境'
   if [ "$system_gc" = true ]; then gc_system_tools; fi
 
+  if [ "$dry_run" = false ]; then
+    life_init "$(standalone_target)" read
+    life_lock
+  fi
   # 先用户、后系统；预览模式不调用任何清理命令
   gc_args=(--delete-older-than "$period")
   if [ "$policy" = all ]; then
@@ -146,4 +147,4 @@ cmd_gc() {
   if [ "$system_gc" = true ]; then
     PATH="$(native_path)" gc_run "$gc_sudo" -H -- "$gc_admin" "${gc_args[@]}"
   fi
-}
+)

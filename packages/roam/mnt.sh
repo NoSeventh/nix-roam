@@ -33,9 +33,6 @@ mnt_is_mounted() {
 mnt_start() {
   local lock_file log_file pid attempt rc
   mnt_require findmnt
-  if life_present "$(state_dir)/transactions/uninstall.pending"; then
-    die '卸载尚未完成，暂停启动挂载'
-  fi
   mnt_require sshfs
   mnt_is_mounted && return 0
   life_path "$mnt_mount_point"
@@ -95,7 +92,7 @@ mnt_status() {
   fi
 }
 
-cmd_mnt() {
+cmd_mnt() (
   local action="${1:-status}"
   [ "$#" -le 1 ] \
     || die 'roam mnt 只接受一个动作参数（start / stop / status）'
@@ -113,8 +110,13 @@ cmd_mnt() {
   esac
 
   case "$action" in
-    start) run_logged mnt-start mnt_start ;;
+    start)
+      # Serialize only startup and verification. The SSHFS daemon inherits
+      # neither the writer lock nor the startup flock.
+      life_init "$(standalone_target)" read
+      life_lock
+      run_logged mnt-start mnt_start ;;
     stop) run_logged mnt-stop mnt_stop ;;
     status) mnt_status ;;
   esac
-}
+)

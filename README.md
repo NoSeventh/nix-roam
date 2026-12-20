@@ -92,6 +92,8 @@ roam switch
 
 卸载仅解除当前用户的 nix-roam 管理。仓库、选配、独立软件、历史世代和备份都会保留。卸载中断后可在原检出用 `bash packages/roam.sh uninstall --resume --dry-run` [检查剩余操作](docs/uninstall.md#中断后继续)。
 
+同一用户、同一状态目录下的写入操作互斥。遇到锁冲突先等待原命令结束，再重新预览。中断时请核对[写入锁与故障恢复](docs/host-safety.md#写入锁与故障恢复)。
+
 `roam update` 会改动 `flake.lock`，请检查差异、验证后单独提交。`roam gc` 默认使用 14 天的保留期限，删除的世代无法直接回滚。单用户 Nix 只用普通清理，`--system` 仅供管理员维护的多用户安装使用。列出和校验备份、`native`、`doctor --path`、`info`、`rollback`、`gc` 和 `mnt` 可在仓库外使用。详见 [roam 命令手册](docs/roam.md)。
 
 ## 维护与验证
@@ -101,6 +103,8 @@ bash tests/run-all.sh
 nix flake check
 roam check x86_64-linux aarch64-linux
 ```
+
+需要验证真实安装、卸载和登录环境时，可按[隔离生命周期测试](docs/host-safety.md#隔离生命周期测试)准备缓存，运行 `bash tests/lifecycle.sh`。
 
 CI 求值两个架构的默认输出并构建 x86_64。`bash tests/linux-matrix.sh --build` 在隔离的 HEAD 快照上逐个求值模块并构建全开组合。更多说明见[维护规则](AGENTS.md)和[验证记录](docs/VALIDATION.md)。
 

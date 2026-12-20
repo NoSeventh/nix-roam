@@ -98,6 +98,7 @@ if [ "${FAIL:-}" = backup ] && [[ "${!#}" = */snapshots/* ]]; then exit 74; fi
 if [ "${!#}" = ./.profile ]; then
   case "${FAIL:-}" in
     before) exit 73 ;;
+    signal) kill -TERM "$PPID"; exit 1 ;;
     after) "$REAL_MV" "$@"; exit 73 ;;
   esac
 fi
@@ -159,6 +160,14 @@ cat "$work/plan" > "$pending/plan.json"
 run 0 restore --resume --yes
 cmp "$file" "$work/selection"
 [ ! -e "$pending" ] && [ "$(snapshots)" = "$before" ] || exit 1
+rm "$HOME/.profile"
+FAIL=signal run 143 restore "$id" --yes
+test -d "$pending"
+test ! -e "$tx/writer.lock"
+test ! -e "$HOME/.profile"
+test -z "$(find "$HOME" -name '*.roam.*' -print)"
+run 0 restore --resume --yes
+grep -qx second "$HOME/.profile"
 rm "$HOME/.profile"
 FAIL=after run 73 restore "$id" --yes
 grep -qx second "$HOME/.profile"

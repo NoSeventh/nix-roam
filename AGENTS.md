@@ -133,6 +133,9 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   audit aligned with each write. Use private unique logs. Keep tokens out of
   logs, backups and path flake inputs. Verify existing destinations before
   appending. Never chmod an existing mount point.
+- Use the lifecycle writer lock for profile changes, configuration writes,
+  updates, actual GC and SSHFS startup. Keep previews, mount status and stop
+  available. Never reclaim a stale lock automatically.
 - Keep logging under the state directory and preserve backup and symlink guards.
   Install a missing Home Manager CLI from the locked home configuration.
   Build the activation package before moving dotfiles. On failure only restore
@@ -164,8 +167,9 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   roam-unit-tests, including every command library file.
 - `tests/run-all.sh` includes backup, restore, uninstall and host safety fixtures. The optional
   `bash tests/lifecycle.sh` uses a Git HEAD archive, isolated HOME and store
-  overlay, read-only host, cached dependencies and no network. Never fall
-  back to activation in the real HOME.
+  overlay, read-only host, cached dependencies and no network. Cache the
+  locked test-only zsh, fish and jq as described in [host safety](docs/host-safety.md).
+  Never fall back to activation in the real HOME.
 - CI evaluates both default Linux outputs and builds x86_64. The separate
   `bash tests/linux-matrix.sh --build` integration test uses an isolated Git
   HEAD snapshot, tests the default profile in isolation via `tests/profile-tools.sh`,

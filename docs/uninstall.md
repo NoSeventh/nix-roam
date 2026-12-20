@@ -46,7 +46,7 @@ bash packages/roam.sh uninstall --resume
 
 预览检查原计划和剩余操作。续做从仍有编号登记的本地世代取工具，核对原安装记录、快照摘要和其余 profile 条目，只处理原计划中仍符合条件的目标。已经写入的文件和用户新改动会保留。若校验失败，请保留记录和现场，先检查报错所指的文件或世代。不要直接删除事务、重算校验和、运行 GC 或用 sudo 重试。
 
-状态根为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`。存在 `transactions/uninstall.pending` 时，共享锁会阻止引导、备份写入、恢复、选配写入、切换和回滚。新版 `roam gc` 和 `roam mnt start` 也会停止。直接调用 Nix、Home Manager 或旧版工具无法遵守这套保护。强制结束后如遗留空锁目录，先按[中断与排障](backup.md#中断与排障)检查。
+状态根为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`。存在 `transactions/uninstall.pending` 时，[共享锁](host-safety.md#写入锁与故障恢复)会阻止引导、备份写入、恢复、选配写入、切换、回滚、依赖更新、实际 GC 和挂载启动。仍可查看挂载状态、停止挂载或预览 GC。直接调用 Nix、Home Manager 或旧版工具无法遵守这套保护。强制结束后如遗留空锁目录，先按[中断与排障](backup.md#中断与排障)检查。
 
 ## 完成和重装
 

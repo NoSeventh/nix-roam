@@ -61,7 +61,7 @@ EOF
   printf '%s' "${picked# }"
 }
 
-cmd_update() {
+cmd_update() (
   local all=false names='' sel
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -76,6 +76,8 @@ cmd_update() {
     die "update: --all 与输入名不能同时指定"
   fi
   repo_check
+  life_init "$(standalone_target)"
+  life_lock
   life_check_inputs
   life_plain flake.lock
   if [ "$all" = false ] && [ -z "$names" ]; then
@@ -95,7 +97,7 @@ cmd_update() {
     git diff --stat -- flake.lock || true
   fi
   printf 'roam: 请 review 并提交 flake.lock，再以 roam check / roam switch 验证受影响目标（nix-channel --update 不会更新 flake 依赖）\n'
-}
+)
 
 # --- flake：查看 flake.lock 锁定的输入版本 ---
 # jq 读取结构化字段，不依赖 lock 的缩进或字段顺序；保留节点映射供展示。

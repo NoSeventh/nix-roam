@@ -120,11 +120,18 @@ life_lock() {
   life_state_dir "$life_root"
   (umask 077; mkdir -p "$life_tx")
   life_private "$life_tx" 700
-  (umask 077; mkdir "$life_tx/writer.lock" 2>/dev/null) ||
-    life_error "备份写入锁已存在。请确认无其他写入进程后核对 $life_tx/writer.lock"
+  if ! (umask 077; mkdir "$life_tx/writer.lock" 2>/dev/null); then
+    if life_present "$life_tx/writer.lock"; then
+      life_error "写入锁已存在。请确认无其他写入进程后核对 $life_tx/writer.lock"
+    fi
+    life_error "无法创建写入锁，请检查磁盘空间和目录权限：$life_tx"
+  fi
   trap life_unlock EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   if [ "${1:-}" != uninstall ] && life_present "$life_removal"; then
-    life_error '有未完成的卸载。请回到仓库运行 bash packages/roam.sh uninstall --resume --dry-run'
+    life_error '卸载尚未完成。请回到仓库运行 bash packages/roam.sh uninstall --resume --dry-run'
   fi
   if [ "${1:-}" != recovery ] && life_present "$life_pending"; then
     life_error '有未完成的恢复。请先运行 roam restore --resume --dry-run 或 roam restore --cancel'

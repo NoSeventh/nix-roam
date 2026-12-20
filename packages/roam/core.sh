@@ -109,7 +109,16 @@ new_log() {
   life_new_log "$(state_dir)" "$1" "$(date +%Y%m%d-%H%M%S)"
 }
 
-# 运行命令并 tee 到状态目录日志，rc 透传（PIPESTATUS[0] 直取命令本身，bash 3.0+）。
+# Preserve the command status. If it succeeded but recording failed,
+# report the partial success rather than suggesting activation failed.
+logged_status() {
+  if [ "$2" != 0 ] || [ "$3" != 0 ]; then
+    printf 'roam: 日志写入不完整，命令退出码 %s。请核对当前状态和剩余空间。\n' "$1" >&2
+    if [ "$1" = 0 ]; then return 74; fi
+  fi
+  return 0
+}
+
 run_logged() {
   local prefix log rc
   prefix="$1"
@@ -121,11 +130,14 @@ run_logged() {
     # Arguments passed to nh can include credentials.
     printf 'cmd  : %s\n' "$1"
     printf -- '----------------------------------------\n'
-  } >"$log"
+  } >"$log" || return 74
+  local -a result
   set +e
   "$@" 2>&1 | life_redact | tee -a "$log"
-  rc=${PIPESTATUS[0]}
+  result=("${PIPESTATUS[@]}")
   set -e
+  logged_status "${result[@]}" || return $?
+  rc="${result[0]}"
   if [ "$rc" -eq 0 ]; then
     printf 'roam: 完成，日志 %s\n' "$log"
   else

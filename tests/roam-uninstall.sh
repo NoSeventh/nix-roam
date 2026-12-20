@@ -52,7 +52,11 @@ cat >> "$pkg/bin/nix" <<'STUB'
 if [ "$*" = --version ]; then exit 0; fi
 [ "$*" = "--extra-experimental-features nix-command flakes profile remove --offline --profile $XDG_STATE_HOME/nix/profiles/profile home-manager-path" ] || exit 83
 echo remove >> "$HOME/trace"
-if [ "${FAIL:-}" = before ]; then exit 72; fi
+if [ "${FAIL:-}" = before ]; then
+  echo ready >&7
+  read -r -t 20 _ <&8 || exit 90
+  exit 72
+fi
 file="$HOME/.nix-profile/manifest.json"
 jq 'del(.elements."home-manager-path")' "$file" > "$file.new"
 mv "$file.new" "$file"
@@ -178,14 +182,32 @@ FAIL=snapshot run 75 --yes
 test ! -e "$HOME/trace"
 test ! -e "$pending"
 test -L "$HOME/.bashrc"
-FAIL=before run 72 --yes
-test -L "$current"
-test -L "$HOME/.bashrc"
-test -d "$pending"
-for program in nix-collect-garbage sshfs findmnt; do
+for program in nix-collect-garbage sshfs findmnt nix; do
   printf '#!%s\nexit 97\n' "$BASH" > "$work/tools/$program"
   chmod +x "$work/tools/$program"
 done
+# Pause the real command just before the simulated profile removal.
+mkfifo "$work/ready" "$work/release"
+exec 7<>"$work/ready" 8<>"$work/release"
+FAIL=before bash "$cli" uninstall --yes > "$work/first" 2>&1 &
+writer=$!
+read -r -t 15 _ <&7
+test -d "$tx/writer.lock"
+for action in 'gc --all' 'mnt start'; do
+  read -r -a args <<< "$action"
+  if PATH="$work/tools:$PATH" bash "$cli" "${args[@]}" >"$work/error" 2>&1; then exit 1; fi
+  grep -q '写入锁已存在' "$work/error"
+  count=$((count+1))
+done
+echo continue >&8
+rc=0
+wait "$writer" || rc=$?
+test "$rc" = 72
+count=$((count+1))
+test ! -d "$tx/writer.lock"
+test -L "$current"
+test -L "$HOME/.bashrc"
+test -d "$pending"
 for action in 'gc --all' 'mnt start'; do
   read -r -a args <<< "$action"
   if PATH="$work/tools:$PATH" bash "$cli" "${args[@]}" >"$work/error" 2>&1; then exit 1; fi
@@ -193,9 +215,9 @@ for action in 'gc --all' 'mnt start'; do
   count=$((count+1))
 done
 run 1 --yes
-for action in 'backup' 'restore baseline --yes' 'restore --cancel --yes' 'module init'; do
+for action in 'backup' 'restore baseline --yes' 'restore --cancel --yes' 'module init' 'update --all'; do
   read -r -a args <<< "$action"
-  if bash "$cli" "${args[@]}" >/dev/null 2>&1; then exit 1; fi
+  if PATH="$work/tools:$PATH" bash "$cli" "${args[@]}" >/dev/null 2>&1; then exit 1; fi
   count=$((count+1))
 done
 cp "$pending/plan.json" "$work/plan"

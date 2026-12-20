@@ -8,6 +8,14 @@ if [ -e /etc/NIXOS ] || [ "$EUID" = 0 ] || [[ "$HOME" != /home/* ]]; then
   echo 'lifecycle: requires a standalone Linux user under /home' >&2
   exit 1
 fi
+legacy=''
+if [ "${1:-}" = --legacy-generation ]; then
+  legacy="${2:-}"
+  [[ "$legacy" =~ ^/nix/store/[0-9a-z]{32}-home-manager-generation$ ]] &&
+    [ -x "$legacy/activate" ] && [ -x "$legacy/home-path/bin/roam" ] || exit 2
+  shift 2
+fi
+[ "$#" = 0 ] || { echo 'usage: bash tests/lifecycle.sh [--legacy-generation STORE_PATH]' >&2; exit 2; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/nix-roam"
@@ -18,27 +26,55 @@ jq -e --arg user "$user" --arg home "$HOME" \
   "$work/nix-roam/meta.json" >/dev/null || { echo 'lifecycle: account mismatch' >&2; exit 1; }
 nixbin="$(dirname "$(readlink -f "$(command -v nix)")")"
 [[ "$nixbin" = /nix/store/*/bin ]] || { echo 'lifecycle: requires Nix from the store' >&2; exit 1; }
-# Binding all of / also exposes hidden host SSHFS mounts in mountinfo.
-bwrap --unshare-all --die-with-parent --dev /dev --proc /proc \
-  --ro-bind /etc /etc --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /sbin /sbin \
-  --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 --ro-bind /var /var \
-  --tmpfs /home --tmpfs /run --tmpfs /tmp --overlay-src /nix --tmp-overlay /nix \
-  --bind "$work" "$HOME" --chdir "$HOME/nix-roam" --clearenv \
-  --setenv HOME "$HOME" --setenv USER "$user" --setenv LOGNAME "$user" \
-  --setenv PATH "$nixbin:/usr/bin:/bin" --setenv SHELL /bin/bash --setenv LANG C.UTF-8 \
-  -- /bin/bash -eu <<'SANDBOX'
+mkdir "$work/readonly"
+sandbox() {
+  local scenario="$1"
+  mkdir "$work/$scenario"
+  cp -R "$work/nix-roam" "$work/$scenario/"
+  # Binding all of / also exposes hidden host SSHFS mounts in mountinfo.
+  bwrap --unshare-all --die-with-parent --dev /dev --proc /proc \
+    --ro-bind /etc /etc --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /sbin /sbin \
+    --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 --ro-bind /var /var \
+    --tmpfs /home --tmpfs /run --tmpfs /tmp --overlay-src /nix --tmp-overlay /nix \
+    --ro-bind "$work/readonly" /tmp/readonly --size 1048576 --tmpfs /tmp/limited --size 1048576 --tmpfs /tmp/target \
+    --bind "$work/$scenario" "$HOME" --chdir "$HOME/nix-roam" --clearenv \
+    --setenv HOME "$HOME" --setenv USER "$user" --setenv LOGNAME "$user" \
+    --setenv PATH "$nixbin:/usr/bin:/bin" --setenv SHELL /bin/bash --setenv LANG C.UTF-8 \
+    -- /bin/bash -eu -s -- "$scenario" "$legacy" <<'SANDBOX'
+set -o pipefail
+arch="$(uname -m)-linux"
+if [ "$arch" = arm64-linux ]; then arch=aarch64-linux; fi
+state="$HOME/.local/state/nix-roam"
+source tests/lifecycle-cases.sh
 nix --extra-experimental-features 'nix-command flakes' profile add --offline "$(dirname "$(dirname "$(command -v nix)")")"
 mkdir -p "$HOME/independent/share"
 echo keep > "$HOME/independent/share/unrelated"
-nixcmd() { nix --extra-experimental-features 'nix-command flakes' --offline "$@"; }
+nixcmd() { nix --extra-experimental-features 'nix-command flakes' --option flake-registry '' --offline "$@"; }
 nixcmd profile add "$(nixcmd store add-path "$HOME/independent")"
+case "$1" in
+  foreign) foreign_case; exit ;;
+  legacy) legacy_case "$2"; exit ;;
+  empty) empty_case; exit ;;
+  storage)
+    jq_pkg="$(nixcmd build --inputs-from . --no-link --print-out-paths "nixpkgs-stable#legacyPackages.$arch.jq^bin")"
+    export PATH="$jq_pkg/bin:$PATH"
+    storage_case
+    exit ;;
+esac
+fixture_shells
 mkdir -p "$HOME/.config/fish" "$HOME/.config/nix" "$HOME/.ssh"
 echo '#orig' > "$HOME/.bashrc"
-echo '#zsh' > "$HOME/.zshrc"
-echo '#fish' > "$HOME/.config/fish/config.fish"
+echo 'export FIXTURE_RC=zsh' > "$HOME/.zshrc"
+echo 'set -gx FIXTURE_RC fish' > "$HOME/.config/fish/config.fish"
+echo 'export PATH="$HOME/.nix-profile/bin:$PATH" FIXTURE_RC=bash' > "$HOME/.bash_profile"
+mkdir -p "$HOME/.config/git"
+for name in .profile .gitconfig .config/git/config .ssh/config; do
+  echo "#original $name" > "$HOME/$name"
+done
+chmod 600 "$HOME/.ssh/config" "$HOME/.gitconfig"
+chmod 640 "$HOME/.profile"
 echo '#old-nix' > "$HOME/.config/nix/nix.conf"
 echo '#private-test' > "$HOME/.ssh/id_ed25519"
-state="$HOME/.local/state/nix-roam"
 # shellcheck source=/dev/null
 source tests/file-audit.sh
 # A fresh value cannot be present in the test sources themselves.
@@ -64,6 +100,8 @@ generation_paths() {
   done < <(find -H "$1/home-files" -mindepth 1 -printf '%P\n')
 }
 nix_paths=(.cache/nix '.cache/nix/*' '.local/state/nix/*' '.local/state/home-manager/*')
+native_files >/tmp/native.before
+login_snapshot >/tmp/login.before
 audit_begin /tmp
 bash bootstrap/bootstrap.sh --check
 test ! -e "$state"
@@ -75,7 +113,9 @@ g="$(readlink -f "$HOME/.local/state/home-manager/gcroots/current-home")"
 generation_paths "$g"
 audit_end bootstrap "${managed[@]}" "${nix_paths[@]}" . .local .local/state .local/state/home-manager .local/share .local/share/home-manager .local/share/home-manager/news-read-ids \
   .nix-defexpr .nix-defexpr/channels .nix-defexpr/channels_root \
-  .local/state/nix-roam '.local/state/nix-roam/*' .config/fish/config.fish .zshrc '.bashrc.bak-*' .config/nix/nix.conf.backup
+  .local/state/nix-roam '.local/state/nix-roam/*' .config/fish/config.fish .zshrc '.bashrc.bak-*' .config/nix/nix.conf.backup \
+  '.profile.bak-*' '.gitconfig.bak-*' '.ssh/config.bak-*' .gitconfig .bash_profile.backup .config/git/config.backup
+active_logins
 src="$(nixcmd flake metadata --json path:./. | jq -er .path)"
 [[ "$src" = /nix/store/* ]]
 assert_clean "$src" "$state" /tmp/install.log "$g" "$g/home-files/.config/nix/nix.conf"
@@ -109,8 +149,6 @@ roam restore baseline --dry-run
 if roam restore baseline --replace .bashrc --yes; then exit 1; fi
 test -L "$HOME/.bashrc"
 before="$(readlink "$HOME/.bashrc")"
-arch="$(uname -m)-linux"
-if [ "$arch" = arm64-linux ]; then arch=aarch64-linux; fi
 file="local.$arch.json"
 printf '{"host":"%s","layout":"scenarios-v1","modules":[]}\n' "$arch" > "$file"
 echo '#recover' > "$HOME/.bash_login"
@@ -153,7 +191,7 @@ audit_begin /tmp
 roam uninstall --yes
 hash -r
 audit_end uninstall "${managed[@]}" "${nix_paths[@]}" .config/fish/config.fish .zshrc \
-  .local/state/nix-roam/snapshots '.local/state/nix-roam/snapshots/*' \
+  .gitconfig .local/state/nix-roam/snapshots '.local/state/nix-roam/snapshots/*' \
   .local/state/nix-roam/transactions '.local/state/nix-roam/transactions/uninstalled*'
 test ! -e "$HOME/.nix-profile/bin/roam"
 test -x "$HOME/.nix-profile/bin/nix"
@@ -162,12 +200,15 @@ test -x "$HOME/.nix-profile/bin/home-manager"
 test ! -L "$HOME/.local/state/home-manager/gcroots/current-home"
 test ! -L "$HOME/.local/state/nix/profiles/home-manager"
 nix --version
-/bin/bash -lc 'test -n "$BASH_VERSION"'
+native_files >/tmp/native.after
+cmp /tmp/native.before /tmp/native.after
+login_snapshot >/tmp/login.after
+diff -u /tmp/login.before /tmp/login.after
 bash packages/roam.sh uninstall --yes
 export PATH="$tools:$PATH"
 jq -Sc '.elements' "$profile" | cmp - "$HOME/others"
-printf '#zsh\n#later\n' | cmp - "$HOME/.zshrc"
-printf '#fish\n' | cmp - "$HOME/.config/fish/config.fish"
+printf 'export FIXTURE_RC=zsh\n#later\n' | cmp - "$HOME/.zshrc"
+printf 'set -gx FIXTURE_RC fish\n' | cmp - "$HOME/.config/fish/config.fish"
 grep -qx '#old-nix' "$HOME/.config/nix/nix.conf"
 grep -qx '#orig' "$HOME/.bashrc"
 grep -qx '#private-test' "$HOME/.ssh/id_ed25519"
@@ -179,10 +220,31 @@ bash bootstrap/bootstrap.sh </dev/null
 roam backup --verify
 test -f "$HOME/.config/nix/nix.conf.backup"
 cmp "$HOME/first" "$state"/transactions/uninstall-complete.*/record/baseline/manifest.json
+# Three deliberate edits after installation: reclaim a managed file, replace
+# another with a native link, and customize the inside of a loader.
+test -L "$HOME/.profile"
+test -L "$HOME/.ssh/config"
+unlink "$HOME/.profile"
+echo '#personal' > "$HOME/.profile"
+chmod 600 "$HOME/.profile"
+unlink "$HOME/.ssh/config"
+echo '#personal-hosts' > "$HOME/.ssh/local"
+ln -s local "$HOME/.ssh/config"
+sed -i '/^# >>> nix-roam session >>>/a # personal change' "$HOME/.zshrc"
+grep -qx '# personal change' "$HOME/.zshrc"
+cp "$HOME/.zshrc" /tmp/edited
 roam uninstall --yes
 hash -r
 grep -qx '#second' "$HOME/.bashrc"
+grep -qx '#personal' "$HOME/.profile"
+test "$(stat -c %a "$HOME/.profile")" = 600
+test "$(readlink "$HOME/.ssh/config")" = local
+grep -qx '#personal-hosts' "$HOME/.ssh/local"
+cmp /tmp/edited "$HOME/.zshrc"
 assert_clean "$state" "$HOME/nix-roam" /tmp/doctor.log
 grep -Fqx "access-tokens = github.com=$canary" "$token"
 SANDBOX
+  echo "lifecycle $scenario: PASS"
+}
+for scenario in storage foreign legacy empty regular; do sandbox "$scenario"; done
 echo 'lifecycle: PASS'

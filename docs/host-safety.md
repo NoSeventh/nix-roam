@@ -25,6 +25,16 @@
 
 检查依赖已知名称和文本模式。自定义文件、未标记的值、历史 Git 对象、其他挂载里的内容或外部程序输出仍可能带有敏感数据。直接运行 Nix、Home Manager 和旧版命令会绕过仓库的输入检查。分享日志或备份前仍需人工核对。操作期间请避免其他程序同时替换目标路径。
 
+## 写入锁与故障恢复
+
+`roam` 和引导脚本用 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam/transactions/writer.lock` 互斥。同一账号的多个终端应使用相同的状态目录。
+
+- 引导的安装与激活、备份写入、恢复、卸载、选配写入、切换、回滚、`roam update`、实际 GC 和 `roam mnt start` 会争用同一把锁。依赖更新选择输入时也持锁。遇到冲突的命令会退出。等原操作完成后重新检查计划。
+- 备份和恢复的列表、只读预览、`gc --dry-run`、`mnt status` 和 `mnt stop` 不需要持锁。只读结果可能随着另一进程的修改而变化。直接运行 Nix、Home Manager、旧工具、其他账号的 GC 和手工编辑均不受此锁控制。
+- 收到 HUP、INT 或 TERM 时，持锁的 Bash 会尝试通过退出处理释放锁。引导在移动原件后中断时，只把本次备份还原到仍为空的路径。已经完成的安装器、激活或系统操作可能仍会生效。
+- 强制终止进程或关闭 WSL 后可能留下空锁目录。请核对其他终端和仍在运行的子进程，确认没有写入操作后才能用 `rmdir` 移除空锁目录。工具不会自动清锁。保留 `restore.pending`、`uninstall.pending` 和其他暂存数据。
+- 磁盘写满或只读时，先核对状态目录和目标文件所在的文件系统。未发布的备份不会进入快照列表。释放空间后，有恢复记录时执行 `roam restore --resume --dry-run`，有卸载记录时在原检出执行 `bash packages/roam.sh uninstall --resume --dry-run`。不要在未完成的卸载中清理历史世代。
+
 ## 如何验证
 
 `bash tests/run-all.sh` 和 `nix flake check` 均包含以下测试。它们使用临时 HOME、模拟凭据和本地替身。
@@ -33,7 +43,36 @@
 - [权限边界](../tests/host-boundaries.sh)覆盖不同 umask、中文和空格状态路径、链接、FIFO、只读文件、shell 加载段及挂载目录。可用状态目录的路径规则与引导对登录家目录的命名限制各自独立。
 - [凭据保护](../tests/host-secrets.sh)动态生成标记，检查输入、轮换、模拟更名失败、命令输出、日志、快照、临时 Git 索引和调用 Nix 前的拒绝行为。
 - [引导流程](../tests/bootstrap-flow.sh)使用系统命令替身，核对异常配置在提权或调用 Nix 前被拒绝。
+- [并发和信号测试](../tests/host-concurrency.sh)用管道同步多个 CLI 进程，检查写入互斥、日志失败、信号处理和残留锁。另在模拟引导、恢复和卸载过程中注入中断和并发请求。
+
+## 隔离生命周期测试
 
 可选的 `bash tests/lifecycle.sh` 在断网 Bubblewrap 中使用 Git HEAD 副本、临时 HOME 和 Nix 写入层。它审计真实引导、离线诊断、切换、卸载预览与执行，检查模拟凭据未进入 flake 源副本、激活脚本、生成的 Nix 配置或状态目录。运行条件见[隔离测试说明](backup.md#验证方法)。
 
 审计比较操作结束后的状态，不记录创建后又删除的临时文件，也不遍历链接目标或其他文件系统。它只用于隔离测试，不会在日常操作中扫描用户家目录。
+
+请先准备 Git HEAD 锁定的输入、默认环境和测试工具缓存。以下命令适用于 x86_64，ARM64 请把所有 `x86_64-linux` 换成 `aarch64-linux`。准备缓存允许联网，不会切换 profile。测试复用宿主 store 作为只读底层，请等宿主的大型构建或 GC 结束再启动，避免底层路径在测试期间变化。zsh 和 fish 仅供测试使用。
+
+```bash
+nix build --no-link .#homeConfigurations.x86_64-linux.activationPackage
+nix build --no-link .#homeConfigurations.x86_64-linux.config.programs.home-manager.package
+nix build --no-link --inputs-from . \
+  'nixpkgs-stable#legacyPackages.x86_64-linux.zsh^out' \
+  'nixpkgs-stable#legacyPackages.x86_64-linux.fish^out' \
+  'nixpkgs-stable#legacyPackages.x86_64-linux.jq^bin'
+bash tests/lifecycle.sh
+```
+
+[测试入口](../tests/lifecycle.sh)为每组场景创建独立 HOME 和 Nix 写入层。[场景脚本](../tests/lifecycle-cases.sh)在沙箱内运行，外层需要支持 `--size` 和 `--tmp-overlay` 的 Bubblewrap，环境不满足时会停止。
+
+| 场景 | 检查内容 |
+|---|---|
+| 存储故障 | 只读目录和两个独立的 1 MiB tmpfs 模拟备份盘与恢复目标盘写满。验证原件、未完成事务和释放空间后的续做 |
+| 已有独立 Home Manager | 用锁定输入构建另一套配置。检查卸载保护、单独回滚和回滚后的归属判断 |
+| 无安装记录 | 直接激活后接管两次。真实移除 profile 项后让命令返回失败，将 PATH 限定为 `/usr/bin:/bin`，用宿主 Bash 从源码续做 |
+| 空白用户配置 | 复用可用的 Nix，检查不为未使用的 shell 创建 rc，卸载后无残留托管文件 |
+| 既有用户配置 | 在清空继承变量的登录环境中比较 Bash、zsh 和 fish 安装前后的 PATH、命令来源和原始启动标记。比较 Bash、SSH、Git、Nix 和 fish 配置的内容、权限、属主及链接数，验证重装后保留用户接管的文件、链接和编辑过的加载段 |
+
+无安装记录的场景默认使用当前检出构建的世代。要验证真实旧版，可传入已在本地、可信且与测试账号匹配的完整世代路径，使用 `bash tests/lifecycle.sh --legacy-generation /nix/store/<哈希>-home-manager-generation`。仅在隔离环境中执行其激活脚本。
+
+卸载前后比较的是用户原有的文件、命令和登录行为。保留的历史世代、状态记录、备份和独立软件见[安全卸载](uninstall.md)。这些测试不模拟物理断电，也不覆盖真实提权、远程 SSHFS 或图形桌面会话。
