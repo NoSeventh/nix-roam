@@ -19,6 +19,13 @@ flock "$work/lock" true
 findmnt --version
 mountpoint --version
 roam info
+ln -s "$1/home-path" "$HOME/.nix-profile"
+roam doctor --path bash ssh grep
+NPM_CONFIG_PREFIX=project roam native bash -es <<'NATIVE'
+  case "$PATH" in *"/nix/"*) exit 1 ;; esac
+  test -z "${NPM_CONFIG_PREFIX-}"
+  command -v bash
+NATIVE
 roam flake --all >/dev/null
 file=local.x86_64-linux.json
 echo '{"host":"x86_64-linux","layout":"scenarios-v1","modules":[]}' > "$file"

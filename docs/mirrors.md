@@ -8,7 +8,7 @@
 
 [home/nix-cn.nix](../home/nix-cn.nix) 设置 `nix-command`、`flakes`、缓存列表、`connect-timeout = 5` 和 `fallback = true`。
 
-- 多用户模式在 `/etc/nix/nix.custom.conf` 配置 `trusted-substituters` 和 `extra-trusted-public-keys`，由 `/etc/nix/nix.conf` 包含。已有管理员镜像列表时，用 `extra-trusted-substituters` 追加。复用 daemon 且无法提权时沿用现有设置。修改后核对 daemon 是否已重新加载配置。无需赋予用户全局信任。
+- 多用户模式在 `/etc/nix/nix.custom.conf` 配置 `trusted-substituters` 和 `extra-trusted-public-keys`，由 `/etc/nix/nix.conf` 包含。已有管理员镜像列表时，用 `extra-trusted-substituters` 追加。复用已有 daemon 时默认保留原设置。显式传 `--configure-daemon` 才会尝试补充，无法提权时沿用原设置。修改后核对 daemon 是否已重新加载配置。无需赋予用户全局信任。
 - 单用户模式没有 daemon。引导阶段在用户 `nix.conf` 写入镜像和额外公钥，并通过 `NIX_CONFIG` 供当前安装会话使用。Home Manager 管理的通用配置不声明受限公钥。若单用户安装接管配置后需要持久保留额外公钥，请核对实际生效的信任配置。
 - 已安装机器调整缓存时需单独检查旧的 daemon 设置和公钥。重复引导会识别已写入的列表、公钥和包含指令。`roam doctor` 的 HTTP 探测只表示服务器有响应，不能保证特定软件包已缓存或签名可用。
 

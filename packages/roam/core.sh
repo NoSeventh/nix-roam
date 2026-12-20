@@ -3,12 +3,14 @@
 # shellcheck disable=SC2034
 usage() {
   cat <<'EOF'
-用法：roam <子命令> [参数]（本仓库统一 CLI；rollback、gc、mnt、info 无需仓库检出目录）
+用法：roam <子命令> [参数]（本仓库统一 CLI；rollback、gc、mnt、native、info 无需仓库检出目录）
 
   switch [args...]   校验 meta.json 用户，以 nh home switch 切换并记录日志
   status             漂移检测：检出求值 vs 运行世代（一致/已回滚/漂移），附 git 提交
   doctor [--offline] 检查命令来源、选配挂载、磁盘、世代、镜像与用户。离线时跳过镜像探测
                      写 doctor-*.log，存在 ✗ 时退出码 1
+  doctor --path [命令名...]  比较当前与宿主命令路径（无需仓库）
+  native [命令 [参数...]]    临时使用宿主工具，默认启动干净的 Bash
   rollback [N|--list]
                      回滚：重激活旧世代（缺省=上一个内容不同的世代，
                      y/N 确认、--yes 跳过、--list 只列；更深的回退用显式世代号）

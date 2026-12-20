@@ -22,24 +22,40 @@
 
 建议以 `meta.json` 中的账号登录，家目录默认是 `/home/<用户名>`。家目录在别处时，在同一 JSON 对象中增加一行，例如 `"homeDirectory": "/srv/users/alice",`（放在其他字段前）。用绝对路径，每段仅允许英文字母、数字和 `_@.+-`，避开空段、`.` 和 `..`。配置要与登录时的 `$HOME` 一致。引导和 flake 共用此值，切换前无需通过环境变量传参。使用自己的账号时先修改 `username`，再核对 [Git、SSH 和 Axon 账号](../home/personal.nix)、[操作别名](../home/common.nix)及[挂载账号](../packages/roam/mnt.sh)。这些个人设置独立于 `username`。
 
-若目标账号已存在，请切换到它再运行。目标账号不存在时，正式安装可在 root 或能用 sudo 的交互终端询问是否建号、设密码、复制仓库并切换用户。WSL2 可另外选择合并 `/etc/wsl.conf` 的 `[user]` 默认用户，已有文件会备份。在 Windows 侧执行 `wsl --shutdown` 后重开生效。
+若目标账号已存在，请切换到它再运行。账号不匹配时，默认入口在写日志或请求提权前退出。不要用 sudo 启动普通用户的 Home Manager 安装。
 
 远程入口默认取仓库到 `~/nix-roam`，可用 `CLONE_DIR` 指定其他目录。已有同仓库的 Git 克隆会直接复用，包括旧仓名克隆。请自行检查分支并按需 `git pull --ff-only`。其他同名路径会阻止安装。没有 Git 时用 curl 和 tar 解压 Gitee 的 master 压缩包。压缩包没有 Git 历史，重试时请进入解压目录运行本地脚本。
+
+## 管理员选项
+
+在可信的本地检出操作，先核对 `meta.json` 中的账号、家目录、缓存地址和公钥。所有选项写在架构参数前。以下命令用于不同场景，按需选择。
+
+| 命令 | 效果 |
+|---|---|
+| `bash bootstrap/bootstrap.sh --check --create-user` | 预览建号计划。只检查当前可见条件，无法代替新账号的登录检查 |
+| `bash bootstrap/bootstrap.sh --create-user` | 在交互终端确认后创建普通账号、设置密码、尝试复制检出并切换用户继续安装 |
+| `bash bootstrap/bootstrap.sh --create-user --grant-admin` | 建号时额外尝试加入 sudo 和 wheel 组。实际权限取决于宿主策略 |
+| `bash bootstrap/bootstrap.sh --create-user --wsl-default` | 仅 WSL2 可用。建号时备份并合并 `/etc/wsl.conf` 的默认用户，Windows 侧执行 `wsl --shutdown` 后重开生效 |
+| `bash bootstrap/bootstrap.sh --configure-daemon` | 允许引导流程为已有多用户安装补充系统缓存信任。后续仍会构建并激活 |
+
+建号需要 root 或系统 sudo。目标用户或家目录已存在时拒绝建号，包括悬空链接。`--grant-admin` 和 `--wsl-default` 可以一起使用，都需要 `--create-user`。WSL 配置为链接或备份路径已占用时跳过修改并提示。新用户缺少提权能力时，引导可在建号阶段为单用户安装创建缺失的 `/nix`。
+
+建号、设置密码、管理组和系统配置调整独立于 Home Manager 世代。后续步骤失败时不会自动删除账号或撤销系统设置。账号已经创建时请以新账号登录，检查现有状态后从普通入口继续。
 
 ## 安装模式
 
 `NIX_INSTALL_MODE` 默认值为 `auto`。若 PATH 中没有 Nix，依次检查 `~/.nix-profile/bin` 和 `/nix/var/nix/profiles/default/bin`。
 
 - 发现 Nix 时，daemon socket 存在或现有 `/nix/store` 不可写会选 `multi`，其余选 `single`。正式引导先验证 store 连接。已有 store 却找不到 Nix 或连接失败时停止，请先恢复原安装。
-- 复用可用的 daemon 无需 systemd。信任配置齐全时跳过 sudo。需要补充配置且没有 sudo 权限时，继续使用管理员设置，部分镜像可能被忽略。
-- 全新安装时，有 systemd 和 sudo 才在正式引导时验证 `sudo -v`。通过选择 `multi`，否则选择 `single`。下表列出全新安装的要求。
+- 复用可用的 daemon 无需 systemd 或 sudo。默认沿用已有信任设置。只有显式指定 `--configure-daemon` 且配置不完整时才尝试用 sudo 补充。无法提权时保留原设置，部分镜像可能被忽略。
+- 全新安装时，存在管理员预先准备的空 `/nix` 会选择 `single`。目录不存在时，有 systemd 和 sudo 才在正式引导时验证 `sudo -v`。通过选择 `multi`，否则选择 `single`。全新多用户安装会配置 daemon 缓存信任。
 
 | 模式 | 首次安装 | 缓存信任 |
 |---|---|---|
 | `single` | 官方安装器 `--no-daemon` | 用户 `~/.config/nix/nix.conf` 和本次会话的 `NIX_CONFIG` |
 | `multi` | Determinate 安装器，需要 systemd 和 sudo | `/etc/nix/nix.conf` 包含 `/etc/nix/nix.custom.conf` |
 
-确定本机采用单用户模式时，可用 `NIX_INSTALL_MODE=single bash bootstrap/bootstrap.sh`。单用户模式若需要创建或修正 `/nix`，仍需一次管理员权限。有 sudo 时优先用它，否则可在交互终端用 `su -c`。远程执行时用 `bash <(curl …)` 保留终端输入。已有其他用户或系统维护的 Nix 时，请先确认安装模式和目录归属，不要直接修改属主。
+确定使用单用户模式时，可用 `NIX_INSTALL_MODE=single bash bootstrap/bootstrap.sh`。目录缺失时，脚本优先用宿主 sudo 创建 `/nix`，无 sudo 时可在交互终端使用 su。远程执行时用 `bash <(curl …)` 保留终端输入。首次安装仅复用当前账号拥有、可读写且可进入的真实空目录。已有文件、符号链接、其他用户的目录或非空目录都会阻止新装，脚本不会替已有目录更改属主。遇到旧安装先恢复 Nix 命令或联系管理员核对。
 
 ## 一次引导做什么
 

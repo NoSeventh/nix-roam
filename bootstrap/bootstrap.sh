@@ -4,8 +4,10 @@ set -euo pipefail
 
 case "${1:-}" in
   -h|--help)
-    echo '用法：bash bootstrap/bootstrap.sh [--check] [x86_64-linux|aarch64-linux]'
+    echo '用法：bash bootstrap/bootstrap.sh [--check] [--configure-daemon] [--create-user [--grant-admin] [--wsl-default]] [x86_64-linux|aarch64-linux]'
     echo '  --check  仅在本地检查环境，不下载、不提权、不写文件。'
+    echo '  --create-user  交互创建缺失的目标账号。--grant-admin 加入管理组，--wsl-default 设置 WSL 默认账号。'
+    echo '  --configure-daemon  允许为已有多用户 Nix 补充系统缓存信任。'
     echo '  默认按本机架构安装并首次激活。安装模式可用 NIX_INSTALL_MODE=auto|single|multi 指定。'
     exit 0 ;;
 esac
@@ -23,14 +25,16 @@ if [ -n "$root" ] && [ -f "$root/flake.nix" ] && [ -f "$root/bootstrap/linux.sh"
 fi
 
 # Remote entry. Do not fetch code for a read-only check or a usage error.
-case "${1:-}" in
-  --check)
-    echo '错误：请先克隆仓库，再在仓库内运行 bash bootstrap/bootstrap.sh --check。' >&2
-    exit 1 ;;
-  ''|x86_64-linux|aarch64-linux) ;;
-  *) echo "错误：未知参数 $1，请用 --help 查看用法。" >&2; exit 2 ;;
-esac
-[ "$#" -le 1 ] || { echo '错误：参数过多。' >&2; exit 2; }
+target=''
+for arg in "$@"; do
+  [ -z "$target" ] || { echo '错误：架构应为最后一个参数。' >&2; exit 2; }
+  case "$arg" in
+    --check) echo '错误：请先克隆仓库，再在仓库内运行 bash bootstrap/bootstrap.sh --check。' >&2; exit 1 ;;
+    --create-user|--grant-admin|--wsl-default|--configure-daemon) ;;
+    x86_64-linux|aarch64-linux) target="$arg" ;;
+    *) echo "错误：未知参数 $arg，请用 --help 查看用法。" >&2; exit 2 ;;
+  esac
+done
 
 CLONE_DIR="${CLONE_DIR:-$HOME/nix-roam}"
 if [ -d "$CLONE_DIR/.git" ] && git -C "$CLONE_DIR" config --get remote.origin.url 2>/dev/null | grep -qE 'nixos-niri-noctalia|nix-roam'; then

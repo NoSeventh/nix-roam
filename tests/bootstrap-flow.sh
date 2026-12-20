@@ -11,7 +11,8 @@ entry="$CLONE_DIR/bootstrap/bootstrap.sh"
 mkdir -p "$CLONE_DIR/bootstrap" "$bin" "$work/nix" "$HOME/.ssh"
 touch "$CLONE_DIR/flake.nix" "$CLONE_DIR/flake.lock"
 for name in bootstrap linux user nix; do
-  sed -e "s|/etc/NIXOS|$work/NIXOS|g" -e "s| /nix| $work/nix|g" \
+  sed -e "s|/usr/sbin:/usr/bin:/sbin:/bin|$bin|g" -e "s|/etc/wsl.conf|$work/etc/wsl.conf|g" \
+    -e "s|/etc/NIXOS|$work/NIXOS|g" -e "s| /nix| $work/nix|g" \
     -e "s|\[ -S $work/nix/|[ -f $work/nix/|g" \
     -e "s|/run/systemd/system|$work/systemd|g" -e "s|/etc/nix|$work/etc/nix|g" \
     "$repo/bootstrap/$name.sh" > "$CLONE_DIR/bootstrap/$name.sh"
@@ -41,6 +42,7 @@ case "$1" in
 esac
 EOF
 stub "$bin/id" <<'EOF'
+if [ "${1:-}" = tester ] && [ "${MISSING_USER:-}" = yes ]; then exit 1; fi
 echo "${LOGIN:-tester}"
 EOF
 stub "$bin/date" <<'EOF'
@@ -48,10 +50,16 @@ echo stamp
 EOF
 stub "$bin/sudo" <<'EOF'
 echo "sudo $*" >> "$TRACE"
-case "$1" in
+if [ "$1" = -- ]; then
+  shift
+  [[ "$1" == "$FIXTURE/bin/"* ]] || exit 89
+fi
+case "${1##*/}" in
   -v) exit "${SUDO_RC:-0}" ;;
-  grep|mkdir|tee|sed)
-    [[ "${!#}" == "$FIXTURE/etc/nix"* ]] || exit 90
+  -u|--login) exit 0 ;;
+  useradd|usermod|passwd) exec "$@" ;;
+  grep|mkdir|tee|sed|cp)
+    [[ "${!#}" == "$FIXTURE/etc/"* ]] || exit 90
     exec "$@" ;;
   *) exit 90 ;;
 esac
@@ -61,6 +69,8 @@ echo "curl $*" >> "$TRACE"
 case "$2" in
   */bootstrap/bootstrap.sh) cat "$CLONE_DIR/bootstrap/bootstrap.sh" ;;
   */archive/master.tar.gz) echo fixture ;;
+  https://install.determinate.systems/nix)
+    echo 'test "$1" = install && cp "$FIXTURE/nix-stub" "$FIXTURE/bin/nix"' ;;
   https://nixos.org/nix/install)
     echo 'test "$1" = --no-daemon && cp "$FIXTURE/nix-stub" "$FIXTURE/bin/nix"' ;;
   *) exit 91 ;;
@@ -148,9 +158,75 @@ run_case 1 "$entry" --check
 mv "$work/good" "$CLONE_DIR/meta.json"
 
 LOGIN=other run_case 1 "$entry"
+[[ "$output" == *--create-user* ]]
+LOGIN=other run_case 1 "$entry" --create-user
 [[ "$output" == *系统已存在用户* ]]
 [ ! -s "$TRACE" ]
 [ ! -d "$HOME/.config" ]
+
+# A pre-existing /nix must be a real empty directory owned by the user.
+touch "$work/nix/.hidden"
+run_case 1 "$entry" --check
+[[ "$output" == *非空* ]]
+run_case 1 "$entry"
+[ ! -s "$TRACE" ] && [ -f "$work/nix/.hidden" ] || exit 1
+rm "$work/nix/.hidden"
+mv "$work/nix" "$work/empty"
+ln -s "$work/empty" "$work/nix"
+run_case 1 "$entry" --check
+[[ "$output" == *不会接管* ]]
+rm "$work/nix"
+mv "$work/empty" "$work/nix"
+
+run_case 2 "$entry" --grant-admin
+run_case 2 "$entry" --wsl-default
+LOGIN=other MISSING_USER=yes run_case 1 "$entry" --create-user --check
+[[ "$output" == *已有路径* ]]
+cp "$CLONE_DIR/meta.json" "$work/orig-meta"
+jq --arg home "$work/newhome" '.homeDirectory=$home' "$work/orig-meta" > "$CLONE_DIR/meta.json"
+ln -s missing "$work/newhome"
+LOGIN=other MISSING_USER=yes run_case 1 "$entry" --create-user --check
+rm "$work/newhome"
+LOGIN=other MISSING_USER=yes run_case 0 "$entry" --check --create-user --grant-admin --wsl-default
+[[ "$output" == *管理组=true*WSL*true* ]]
+[ ! -s "$TRACE" ]
+LOGIN=other MISSING_USER=yes run_case 1 "$entry" --create-user
+[[ "$output" == *交互终端* ]]
+[ ! -s "$TRACE" ]
+
+# Only the copied user.sh simulates a tty and an unprivileged caller.
+cp "$CLONE_DIR/bootstrap/user.sh" "$work/orig-user"
+# shellcheck disable=SC2016  # 匹配副本中的字面量 $EUID。
+sed -e 's/\[ ! -t 0 \]/false/' \
+  -e 's/"$EUID"/1001/g' "$work/orig-user" > "$CLONE_DIR/bootstrap/user.sh"
+mkdir -p "$work/etc"
+printf '[boot]\nsystemd=true\n' > "$work/etc/wsl.conf"
+for cmd in useradd usermod passwd; do
+  stub "$bin/$cmd" <<'STUB'
+echo "${0##*/} $*" >> "$TRACE"
+STUB
+done
+ln -s "$(command -v tr)" "$bin/tr"
+create_case() {
+  local rc=0
+  : > "$TRACE"
+  output="$(PATH="$bin" LOGIN=other MISSING_USER=yes bash "$entry" --create-user "$@" <<<y 2>&1)" || rc=$?
+  if [ "$rc" != 0 ]; then echo "$output" >&2; exit 1; fi
+  grep -Fq "useradd -m -d $work/newhome" "$TRACE"
+  grep -Fq 'passwd tester' "$TRACE"
+  grep -Fq 'sudo --login --user tester' "$TRACE"
+  count=$((count + 1))
+}
+create_case
+if grep -Eq 'usermod|wsl.conf' "$TRACE"; then exit 1; fi
+[ ! -e "$work/etc/wsl.conf.bak-stamp" ]
+create_case --grant-admin --wsl-default
+grep -Fxq 'usermod -aG sudo tester' "$TRACE"
+grep -Fxq 'usermod -aG wheel tester' "$TRACE"
+grep -Fxq 'default=tester' "$work/etc/wsl.conf"
+grep -Fxq 'systemd=true' "$work/etc/wsl.conf.bak-stamp"
+mv "$work/orig-user" "$CLONE_DIR/bootstrap/user.sh"
+mv "$work/orig-meta" "$CLONE_DIR/meta.json"
 
 # Installer, CLI and pre-build must all precede moving any files.
 export ORIGINAL=yes
@@ -214,7 +290,9 @@ run_case 0 "$entry"
 [[ "$output" == *复用已有* ]]
 [ ! -d "$work/etc/nix" ]
 for cmd in curl sudo mv; do mv "$work/$cmd" "$bin/$cmd"; done
-SUDO_RC=1 run_case 0 "$entry"
+run_case 0 "$entry"
+if grep -q '^sudo ' "$TRACE"; then exit 1; fi
+SUDO_RC=1 run_case 0 "$entry" --configure-daemon
 grep -Fxq 'sudo -v' "$TRACE"
 [ ! -d "$work/etc/nix" ]
 rm "$socket"
@@ -227,23 +305,23 @@ run_case 0 "$entry" --check
 [ ! -s "$TRACE" ]
 MODE=multi run_case 0 "$entry" --check
 [ ! -s "$TRACE" ]
-MODE=multi run_case 0 "$entry"
+MODE=multi run_case 0 "$entry" --configure-daemon
 grep -Fxq '!include nix.custom.conf' "$work/etc/nix/nix.conf"
 grep -Fxq 'trusted-substituters = https://cache.example.org/store' "$work/etc/nix/nix.custom.conf"
 grep -q '^extra-trusted-public-keys = cache.example.org-1:' "$work/etc/nix/nix.custom.conf"
 if grep -q 'trusted-users' "$work/etc/nix/nix.custom.conf"; then exit 1; fi
 cmp "$work/before" "$work/managed"
-MODE=multi run_case 0 "$entry"
+MODE=multi run_case 0 "$entry" --configure-daemon
 if grep -q '^sudo ' "$TRACE"; then exit 1; fi
 
 # Preserve an existing administrator list. A repeat needs no privilege.
 custom="$work/etc/nix/nix.custom.conf"
 echo 'trusted-substituters = https://admin.example.org' > "$custom"
-MODE=multi run_case 0 "$entry"
+MODE=multi run_case 0 "$entry" --configure-daemon
 grep -Fxq 'trusted-substituters = https://admin.example.org' "$custom"
 grep -Fxq 'extra-trusted-substituters = https://cache.example.org/store' "$custom"
 cp "$custom" "$work/expected"
-MODE=multi run_case 0 "$entry"
+MODE=multi run_case 0 "$entry" --configure-daemon
 cmp "$custom" "$work/expected"
 if grep -q '^sudo ' "$TRACE"; then exit 1; fi
 
@@ -285,4 +363,28 @@ run_case 0 "$work/raw/bootstrap.sh"
 grep -Fxq 'hm switch -b backup --flake path:./.#x86_64-linux' "$TRACE"
 ARCH=aarch64 run_case 0 "$work/raw/linux.sh" aarch64-linux
 grep -Fxq 'hm switch -b backup --flake path:./.#aarch64-linux' "$TRACE"
+# Remote compatibility entry forwards the explicit daemon option.
+MODE=multi run_case 0 "$work/raw/linux.sh" --configure-daemon
+if grep -q '^sudo ' "$TRACE"; then exit 1; fi
+run_case 1 "$work/raw/bootstrap.sh" --configure-daemon --check
+[ ! -s "$TRACE" ]
+
+# Fresh multi-user installation retains cache setup. Even with a shadow
+# sudo in the caller PATH, admin commands only use the host fixture.
+mv "$HOME/.nix-profile/bin/nix" "$work/previous-nix"
+mv "$work/nix" "$work/previous-store"
+mv "$work/etc/nix" "$work/previous-cache"
+mkdir "$work/shadow"
+stub "$work/shadow/sudo" <<'STUB'
+echo wrong-sudo >> "$TRACE"
+exit 99
+STUB
+bin="$work/shadow:$bin"
+run_case 0 "$entry" --check
+[ ! -s "$TRACE" ]
+run_case 0 "$entry"
+grep -Fxq 'sudo -v' "$TRACE"
+grep -Fxq 'curl -fsSL https://install.determinate.systems/nix' "$TRACE"
+grep -Fxq '!include nix.custom.conf' "$work/etc/nix/nix.conf"
+if grep -q wrong-sudo "$TRACE"; then exit 1; fi
 echo "bootstrap-flow: $count passed, 0 failed"

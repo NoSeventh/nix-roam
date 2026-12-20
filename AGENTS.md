@@ -28,8 +28,10 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   `home-manager switch --flake path:./.#x86_64-linux` (ARM `aarch64-linux`).
 - `roam` is the maintenance entry. Do not restore `hms` or `nrs` aliases.
   Keep the login-user guard before `nh home switch --diff always --configuration <system> path:./.`.
-  Commands touching the repository require its root. `rollback`, `gc`, `mnt`
-  and `info` work outside it. See [docs/roam.md](docs/roam.md).
+  Commands touching the repository require its root. `rollback`, `gc`, `mnt`,
+  `info`, `native` and `doctor --path` work outside it. Native commands use
+  host bin/sbin directories and a fresh environment. Never execute inspected
+  programs in `doctor --path`. See [docs/roam.md](docs/roam.md).
 - Build without activation using `nix build --no-link path:./.#homeConfigurations.x86_64-linux.activationPackage`
   or the matching ARM output. Use bare `.#` for tracked defaults and `path:./.`
   for local selections. `nix run` on the activation package activates it.
@@ -37,8 +39,10 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   `flake.lock` after validating affected targets. `nix-channel --update` leaves
   the lock unchanged.
 - Manual `roam gc` defaults to 14 days. System/root cleanup requires explicit
-  `--system`. Deleted generations cannot be rolled back directly. Referenced
-  paths remain protected.
+  `--system` on a multi-user installation. Validate the daemon directory,
+  store, host sudo and admin-owned GC path before either cleanup. Never
+  pass a user-selected GC program to sudo. Deleted generations cannot be
+  rolled back directly. Referenced paths remain protected.
 
 ## Ownership and selection
 
@@ -102,7 +106,12 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   nix.conf for single-user trust. Keep restricted keys out of common HM settings.
 - Local bootstrap needs no Git, Python or jq before Nix. Reuse a working
   daemon without requiring systemd or sudo. Keep existing administrator
-  cache lists. Use the built profile for JSON verification and GNU mv.
+  cache lists. Only change existing daemon trust with `--configure-daemon`.
+  Use the built profile for JSON verification and GNU mv.
+- Require `--create-user` and interactive confirmation to create accounts.
+  Require separate `--grant-admin` and `--wsl-default` flags for group and
+  WSL changes. Resolve privileged tools using the host PATH. Never change
+  ownership of an existing /nix or take over a pre-existing home directory.
 - Keep logging under the state directory and preserve backup and symlink guards.
   Install a missing Home Manager CLI from the locked home configuration.
   Build the activation package before moving dotfiles. On failure only restore

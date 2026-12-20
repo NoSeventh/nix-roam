@@ -133,8 +133,9 @@ doctor_mount() {
 }
 
 cmd_doctor() (
+  if [ "${1:-}" = --path ]; then shift; doctor_path "$@"; return; fi
   local log fails=0 warns=0 have_generations=false u parts avail_k avail_g subs s code gens oldest
-  [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ "$1" = --offline ]; } || die '用法：roam doctor [--offline]'
+  [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ "$1" = --offline ]; } || die '用法：roam doctor [--offline | --path [命令名...]]'
   repo_check
   log="$(new_log doctor)"
   : >"$log"

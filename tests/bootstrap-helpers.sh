@@ -4,9 +4,9 @@
 # 不会卡密码提示）、su_root 的 %q 拼串往返（元字符参数经 root shell 解析须还原为
 # 同一 argv）、rc 透传。
 # 打桩手段：PATH 前置假 sudo/su（argv 逐行落盘，rc 由 STUB_RC 控制；宿主真装有
-# sudo 也不影响——分派由重定义的 have 桩决定，命令解析由前置 PATH 决定）。
+# sudo 也不影响——分派由重定义的 host_has 桩决定，命令解析由前置 PATH 决定）。
 # 下列豁免均系打桩技术的固有误报：SC2030/SC2031——子 shell 内改 PATH/STUB_* 正是
-# 隔离手段，改动不外溢是本意；SC2329——have 桩函数（各用例内的分派桩）经被测脚本
+# 隔离手段，改动不外溢是本意；SC2329——host_has 桩函数（各用例内的分派桩）经被测脚本
 # （run_as_root）间接调用；SC2016——两个 printf 生成 stub 的单引号格式串里
 # ${STUB_*}/$@ 系刻意字面量，stub 本体运行期才展开。
 # shellcheck disable=SC2030,SC2031,SC2329,SC2016
@@ -60,21 +60,22 @@ printf '#!%s\nprintf "%%s\\n" "$@" >> "${STUB_LOG:?}.sudo"\nexit "${STUB_RC:-0}"
 printf '#!%s\nif [ "$1" != "-c" ] || [ $# -ne 2 ]; then\n  printf "su-stub: 只支持 -c <单串>（got %%s 个参数）\\n" "$#" >&2\n  exit 9\nfi\nprintf "%%s\\n" "$2" >> "${STUB_LOG:?}.su"\nexit "${STUB_RC:-0}"\n' "$BASH" > "$WORK/bin/su"
 chmod +x "$WORK/bin/sudo" "$WORK/bin/su"
 
-have() { command -v "$1" >/dev/null 2>&1; }  # 与 linux.sh 同名同义
+bootstrap_host_path() { printf '%s' "$WORK/bin"; }
+for cmd in echo true; do ln -s "$BASH" "$WORK/bin/$cmd"; done
 
 # --- run_as_root 分派：have sudo → 命令原样转发 sudo ---
 (
-  have() { [ "$1" = sudo ]; }
+  host_has() { [ "$1" = sudo ]; }
   PATH="$WORK/bin:$PATH"; export PATH
   STUB_LOG="$WORK/a"; export STUB_LOG
   run_as_root echo hi
 ); rc=$?
 expect_rc 'run_as_root：有 sudo 时 rc=0（转发成功）' 0 "$rc"
-expect_eq 'run_as_root：sudo 收到原样 argv' "$(tr '\n' ' ' < "$WORK/a.sudo")" "echo hi "
+expect_eq 'run_as_root：sudo 收到原样 argv' "$(tr '\n' ' ' < "$WORK/a.sudo")" "-- $WORK/bin/echo hi "
 
 # --- run_as_root 分派：sudo 非零退出 → 原样透传（不吞错）---
 (
-  have() { [ "$1" = sudo ]; }
+  host_has() { [ "$1" = sudo ]; }
   PATH="$WORK/bin:$PATH"; export PATH
   STUB_LOG="$WORK/b"; STUB_RC=7; export STUB_LOG STUB_RC
   run_as_root true
@@ -83,7 +84,7 @@ expect_rc 'run_as_root：sudo 失败 rc 透传' 7 "$rc"
 
 # --- run_as_root 分派：sudo/su 皆无 → rc=1（fail-loud 由调用方负责）---
 (
-  have() { return 1; }
+  host_has() { return 1; }
   run_as_root true
 ); rc=$?
 expect_rc 'run_as_root：sudo/su 皆无 rc=1' 1 "$rc"
@@ -92,7 +93,7 @@ expect_rc 'run_as_root：sudo/su 皆无 rc=1' 1 "$rc"
 #     （< /dev/null 钉死非终端：交互终端直跑本文件时 [ -t 0 ] 为真会假失败——
 #      断言不得隐含宿主 tty 状态，VALIDATION 惯例；正路径 tty+su 由 su_root 直测拼串覆盖）
 (
-  have() { [ "$1" = su ]; }
+  host_has() { [ "$1" = su ]; }
   PATH="$WORK/bin:$PATH"; export PATH
   STUB_LOG="$WORK/c"; export STUB_LOG
   run_as_root true < /dev/null
@@ -112,8 +113,8 @@ if [ -n "$sent" ]; then
   ok 'su_root：su -c 收到单串'
   # eval 重解析即 root shell 对 su -c 串做的事：%q 转义往返须还原原参数
   # shellcheck disable=SC2294  # 被测性质就是「这一串可安全重解析」
-  eval "set -- $sent"
-  expect_eq 'su_root：解析还原 argv（命令）' "$1" echo
+  eval "set -- ${sent#*export PATH; }"
+  expect_eq 'su_root：解析还原 argv（命令）' "$1" "$WORK/bin/echo"
   expect_eq 'su_root：解析还原 argv（含空格参数）' "$2" 'a b'
   expect_eq 'su_root：解析还原 argv（含元字符参数）' "$3" 'c&&d'
 else

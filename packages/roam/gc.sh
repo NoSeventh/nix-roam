@@ -8,7 +8,7 @@ gc_usage() {
 
   --older-than Nd  清理超过 N 天的旧世代，默认 14d（N 必须为正整数）
   --all            清理全部非当前世代
-  --system         在用户清理之后，也以 root 清理系统/root 的旧世代
+  --system         多用户 Nix 专用，校验系统工具后依次清理用户和系统世代
   --dry-run        仅打印将运行的命令，不删除世代、不执行垃圾回收
   -h, --help       显示本帮助
 
@@ -17,10 +17,62 @@ gc_usage() {
 EOF
 }
 
+# Check every path component including symlink targets. A final realpath
+# alone would miss a replaceable profile link in a user-owned directory.
+gc_trusted_path() {
+  local rest="${1#/}" dir='' part node meta mode target hops=0
+  [[ "$1" = /* ]] || return 1
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    if [[ "$rest" = */* ]]; then rest="${rest#*/}"; else rest=''; fi
+    case "$part" in
+      ''|.) continue ;;
+      ..) dir="${dir%/*}"; continue ;;
+    esac
+    node="$dir/$part"
+    meta="$(command stat -c '%u:%a' -- "$node" 2>/dev/null)" || return 1
+    [[ "$meta" =~ ^0:[0-7]+$ ]] || return 1
+    if [ -L "$node" ]; then
+      hops=$((hops + 1))
+      [ "$hops" -le 40 ] || return 1
+      target="$(command readlink -- "$node")" || return 1
+      if [[ "$target" = /* ]]; then dir=''; fi
+      rest="$target/$rest"
+    else
+      mode="${meta#*:}"
+      # Multi-user Nix may give nixbld write access to a sticky store.
+      if (( (8#$mode & 0022) != 0 )); then
+        [ "$node" = /nix/store ] && [ "$mode" = 1775 ] || return 1
+      fi
+      dir="$node"
+    fi
+  done
+}
+
+gc_system_tools() {
+  local PATH candidate
+  PATH="$(native_path)"
+  if [ ! -S /nix/var/nix/daemon-socket/socket ] ||
+     ! gc_trusted_path /nix/var/nix/daemon-socket || ! gc_trusted_path /nix/store; then
+    die 'gc --system 仅支持由 root 管理且有 daemon 的多用户 Nix。单用户请运行 roam gc'
+  fi
+  gc_sudo="$(type -P sudo)" || die "gc: 需要系统 sudo"
+  gc_trusted_path "$gc_sudo" || die 'gc: 需要可信的系统 sudo'
+  for candidate in /nix/var/nix/profiles/default/bin/nix-collect-garbage \
+    /usr/bin/nix-collect-garbage /bin/nix-collect-garbage; do
+    if [ -f "$candidate" ] && [ -x "$candidate" ] && gc_trusted_path "$candidate"; then
+      # Keep the original basename for Nix's multicall executable.
+      gc_admin="$candidate"
+      return 0
+    fi
+  done
+  die 'gc: 未找到由 root 管理的系统 nix-collect-garbage，未执行清理'
+}
+
 cmd_gc() {
   local period=14d policy=age policy_set=false system_gc=false dry_run=false
   local os_name environment gc_bin
-  local gc_args
+  local gc_args gc_admin gc_sudo
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --older-than)
@@ -50,7 +102,7 @@ cmd_gc() {
   if is_wsl; then environment="${os_name:-Linux} / WSL（独立 Nix）"; fi
   printf '当前环境：%s\n' "$environment"
 
-  if [ "${SUDO_USER:-root}" != root ] && [ "$EUID" -eq 0 ]; then
+  if [ "$EUID" -eq 0 ]; then
     die 'gc: 请去掉外层 sudo，以便先清理你自己的 Home Manager 世代；需要时 gc 会调用 sudo'
   fi
 
@@ -67,9 +119,7 @@ cmd_gc() {
     done
   fi
   [ -n "$gc_bin" ] || die 'gc: 未找到 nix-collect-garbage，请先安装 Nix 或加载 Nix 环境'
-  if [ "$system_gc" = true ] && [ "$EUID" -ne 0 ]; then
-    command -v sudo >/dev/null 2>&1 || die 'gc: 系统清理需要 sudo'
-  fi
+  if [ "$system_gc" = true ]; then gc_system_tools; fi
 
   # 先用户、后系统；预览模式不调用任何清理命令
   gc_args=(--delete-older-than "$period")
@@ -89,8 +139,8 @@ cmd_gc() {
   if [ "$dry_run" = true ]; then
     printf '预览模式：仅显示命令，不估算可释放空间。\n'
   fi
-  gc_run "$gc_bin" "${gc_args[@]}"
-  if [ "$system_gc" = true ] && [ "$EUID" -ne 0 ]; then
-    gc_run sudo -H -- "$gc_bin" "${gc_args[@]}"
+  gc_run "$gc_bin" "${gc_args[@]}" || return
+  if [ "$system_gc" = true ]; then
+    PATH="$(native_path)" gc_run "$gc_sudo" -H -- "$gc_admin" "${gc_args[@]}"
   fi
 }

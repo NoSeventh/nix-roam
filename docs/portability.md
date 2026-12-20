@@ -9,7 +9,7 @@
 | 本地预检 | Bash、uname、dirname、id、sed、grep、df、date、mkdir、tee、cat | 检查用户、家目录、平台、工具、现有 Nix 和安装条件 |
 | 获取仓库 | 本地已有完整检出即可。远程入口需要 curl 和 CA 证书，下载仓库用 Git 或能解压 gzip 的 tar | 复用已识别的克隆或取得仓库。压缩包没有 Git 历史，无法使用 `git pull` 或 `roam size` |
 | 全新安装 Nix | curl、CA 证书、sh 和安装器所需的系统工具。单用户需 tar、xz 解压能力和可写的 `/nix`，需创建目录时由管理员协助。全新多用户安装需 systemd、sudo | 自动选择安装方式，配置缓存，安装缺少的 Home Manager CLI |
-| 复用 Nix | 能访问本地 store 的 Nix，支持 flakes 及 `nix profile add`。多用户需 daemon 正常运行 | 正式安装时验证连接。无 sudo 权限时沿用已有 daemon 的信任设置 |
+| 复用 Nix | 能访问本地 store 的 Nix，支持 flakes 及 `nix profile add`。多用户需 daemon 正常运行 | 正式安装时验证连接。默认沿用已有 daemon 的信任设置，补充设置需显式指定 `--configure-daemon` |
 | 日常使用 | 登录账号、系统网络、文件系统、系统服务和提权工具 | Bash 会话、基础命令、开发环境、用户配置与 `roam` |
 | 选装 `mnt` | FUSE 内核支持、可读写的 `/dev/fuse`、有权限的 fusermount3 或 fusermount，以及个人 SSH 认证 | 提供 SSHFS、OpenSSH、挂载查询和启动锁，按选配启用自动挂载 |
 
@@ -29,10 +29,12 @@ zsh 和 fish 沿用[按使用情况追加的加载段](bootstrap.md#激活后)�
 
 ```bash
 type -a git ssh curl gcc
+roam doctor --path git ssh curl gcc
+roam native gcc --version
 roam doctor --offline
 ```
 
-命令被项目环境覆盖时先退出项目环境再检查。缺少 axon-cli、distrobox 或 npm 只影响对应的个人别名。仓库保留这些别名，使用时请自行提供相应命令和容器。SSHFS 的本地检查及其限制见 [roam 排障说明](roam.md#sshfs)。
+临时切回发行版环境可用 [roam native](roam.md#使用发行版工具)。命令被项目环境覆盖时先退出项目环境再检查。缺少 axon-cli、distrobox 或 npm 只影响对应的个人别名。仓库保留这些别名，使用时请自行提供相应命令和容器。SSHFS 的本地检查及其限制见 [roam 排障说明](roam.md#sshfs)。
 
 ## 如何验证
 

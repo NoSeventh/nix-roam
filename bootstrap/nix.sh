@@ -11,7 +11,9 @@ detect_install_mode() {
       mode=multi
     elif have nix; then
       if [ -d /nix/store ] && [ ! -w /nix/store ]; then mode=multi; else mode=single; fi
-    elif [ -d /run/systemd/system ] && have sudo; then
+    elif [ -e /nix ] || [ -L /nix ]; then
+      mode=single
+    elif [ -d /run/systemd/system ] && host_has sudo; then
       mode=auto
     else
       mode=single
@@ -22,22 +24,37 @@ detect_install_mode() {
 
 # 两种安装器要求不同。已有安装只在正式引导时实际连接 store。
 check_install_requirements() {
-  local mode="$1" cmd
+  local mode="$1" cmd entry
   if have nix; then return 0; fi
   if [ -d /nix/store ] || [ -S /nix/var/nix/daemon-socket/socket ]; then
     echo '错误：发现已有 Nix store 或 daemon，但没有可执行的 nix。请先恢复 Nix 的 PATH，避免重复安装。' >&2
     return 1
   fi
+  # Only a deliberately prepared empty directory can be reused. Check
+  # dotfiles as well, including dangling links, without invoking find.
+  if [ -e /nix ] || [ -L /nix ]; then
+    if [ -L /nix ] || [ ! -d /nix ] || [ ! -O /nix ] ||
+       [ ! -r /nix ] || [ ! -w /nix ] || [ ! -x /nix ] || [ "$mode" = multi ]; then
+      echo '错误：不会接管现有 /nix。单用户新装仅接受归当前用户所有的可写空目录。' >&2
+      return 1
+    fi
+    for entry in /nix/* /nix/.[!.]* /nix/..?*; do
+      if [ -e "$entry" ] || [ -L "$entry" ]; then
+        echo '错误：现有 /nix 非空，请管理员核对，无自动修改。' >&2
+        return 1
+      fi
+    done
+  fi
   for cmd in curl sh; do
     have "$cmd" || { echo "错误：安装 Nix 需要 $cmd。" >&2; return 1; }
   done
-  if [ "$mode" = multi ] && { [ ! -d /run/systemd/system ] || ! have sudo; }; then
+  if [ "$mode" = multi ] && { [ ! -d /run/systemd/system ] || ! host_has sudo; }; then
     echo '错误：全新 multi 安装需要 systemd 和 sudo。' >&2
     return 1
   fi
   if [ "$mode" = single ]; then
     have tar || { echo '错误：单用户安装器需要 tar 和 xz 解压支持。' >&2; return 1; }
-    if [ ! -w /nix ] && ! have sudo && { ! have su || [ ! -t 0 ]; }; then
+    if [ ! -w /nix ] && ! host_has sudo && { ! host_has su || [ ! -t 0 ]; }; then
       echo '错误：请先由管理员准备可写的 /nix，或在有提权能力的终端运行。' >&2
       return 1
     fi
@@ -58,7 +75,7 @@ confirm_install_mode() {
   fi
   check_install_requirements "$mode"
   if [ "$mode" = auto ]; then
-    if sudo -v 2>/dev/null; then
+    if host_sudo -v 2>/dev/null; then
       mode=multi
     else
       mode=single
@@ -85,25 +102,11 @@ install_nix() {
     echo "    nix 已安装，跳过"
   else
     if [ "$NIX_INSTALL_MODE" = "single" ]; then
-      if [ -d /nix ] && [ ! -w /nix ]; then
-        echo "    /nix 已存在但当前用户不可写，尝试以 root 修正属主（sudo，无则 su 输 root 密码）…"
-        if ! run_as_root chown "$(id -un)" /nix || [ ! -w /nix ]; then
-          echo "错误：/nix 属主修正失败。请以 root 执行 chown $(id -un) /nix（WSL 可从 Windows 侧 wsl -d <发行版> -u root 进入）后重试。" >&2
-          exit 1
-        fi
-      fi
       if [ ! -d /nix ]; then
-        # 一次性 root 步骤统一走提权前端：sudo 可用与否不再改变流程（原先交给官方
-        # 安装器内部 sudo），无 sudo 机器经交互 su 完成，不再要求管理员介入
-        if run_as_root sh -c "mkdir -m 0755 /nix && chown $(id -un) /nix" && [ -w /nix ]; then
-          echo "    已创建 /nix 并属当前用户（一次性 root 步骤，此后全程无需 root）"
-        else
-          cat >&2 <<EOF
-错误：无法创建 /nix（Nix store 前缀硬编码为 /nix；无 sudo，且 su 不可用 / 非交互终端 / 密码验证未通过）。
-请以 root 执行（WSL 可从 Windows 侧 wsl -d <发行版> -u root 进入）：
-    mkdir -m 0755 /nix && chown $(id -un) /nix
-之后重新运行本脚本（此后全程无需 root）。若本机有 sudo，可去掉 NIX_INSTALL_MODE=single 走多用户安装。
-EOF
+        # mkdir must succeed before chown. No takeover of existing paths.
+        # shellcheck disable=SC2016  # $1 由宿主 sh 读取数字 UID。
+        if ! run_as_root sh -c 'PATH=/usr/sbin:/usr/bin:/sbin:/bin; mkdir -m 0755 /nix && chown "$1" /nix' sh "$EUID" || [ ! -w /nix ]; then
+          echo '错误：创建 /nix 失败，请联系管理员准备归当前用户所有的空目录。' >&2
           exit 1
         fi
       fi
@@ -113,7 +116,7 @@ EOF
       # shellcheck disable=SC1091  # 运行时才存在的已知 nix profile 路径，静态检查无法跟随
       [ -f "$HOME/.nix-profile/etc/profile.d/nix.sh" ] && . "$HOME/.nix-profile/etc/profile.d/nix.sh"
     else
-      curl -fsSL https://install.determinate.systems/nix | sh -s -- install
+      (export PATH; PATH="$(bootstrap_host_path)"; command curl -fsSL https://install.determinate.systems/nix | command sh -s -- install)
       # 加载 nix 环境变量（多用户优先，单用户兜底）
       for f in \
         /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh \
@@ -139,24 +142,32 @@ configure_cache() {
       echo '    daemon 已配置镜像与公钥，跳过'
       return 0
     fi
-    if [ "$REUSE_NIX" = true ] && { ! have sudo || ! sudo -v 2>/dev/null; }; then
+    if [ "$REUSE_NIX" = true ] && [ "$CONFIGURE_DAEMON" = false ]; then
+      echo '    复用已有 daemon 的信任设置。需要补充系统缓存信任时显式传 --configure-daemon。'
+      return 0
+    fi
+    if [ -L /etc/nix ] || [ -L "$NIX_CUSTOM_CONF" ] || [ -L "$NIX_SYSTEM_CONF" ]; then
+      echo '错误：系统 Nix 配置路径包含符号链接，请管理员手动配置。' >&2
+      return 1
+    fi
+    if [ "$REUSE_NIX" = true ] && { ! host_has sudo || ! host_sudo -v 2>/dev/null; }; then
       echo '    无 sudo 权限，复用已有 daemon 的信任设置。自定义镜像可能被忽略，请联系管理员核对。' >&2
       return 0
     fi
-    if ! sudo grep -Fqx -e "$trust" -e "extra-$trust" "$NIX_CUSTOM_CONF" 2>/dev/null; then
-      sudo mkdir -p /etc/nix
+    if ! host_sudo grep -Fqx -e "$trust" -e "extra-$trust" "$NIX_CUSTOM_CONF" 2>/dev/null; then
+      host_sudo mkdir -p /etc/nix
       # 保留管理员的列表。已有设置时用 Nix 的 extra- 语法追加。
-      if sudo grep -Eq '^[[:space:]]*(extra-)?trusted-substituters[[:space:]]*=' "$NIX_SYSTEM_CONF" "$NIX_CUSTOM_CONF" 2>/dev/null; then
+      if host_sudo grep -Eq '^[[:space:]]*(extra-)?trusted-substituters[[:space:]]*=' "$NIX_SYSTEM_CONF" "$NIX_CUSTOM_CONF" 2>/dev/null; then
         trust="extra-$trust"
       fi
-      printf '\n%s\n' "$trust" | sudo tee -a "$NIX_CUSTOM_CONF" > /dev/null
+      printf '\n%s\n' "$trust" | host_sudo tee -a "$NIX_CUSTOM_CONF" > /dev/null
       echo "    已写入 $NIX_CUSTOM_CONF"
     fi
-    if ! sudo grep -Fq "$CACHIX_PUBLIC_KEY" "$NIX_CUSTOM_CONF"; then
-      printf 'extra-trusted-public-keys = %s\n' "$CACHIX_PUBLIC_KEY" | sudo tee -a "$NIX_CUSTOM_CONF" > /dev/null
+    if ! host_sudo grep -Fq "$CACHIX_PUBLIC_KEY" "$NIX_CUSTOM_CONF"; then
+      printf 'extra-trusted-public-keys = %s\n' "$CACHIX_PUBLIC_KEY" | host_sudo tee -a "$NIX_CUSTOM_CONF" > /dev/null
     fi
-    if [ ! -f "$NIX_SYSTEM_CONF" ] || ! sudo grep -Eq '^!include[[:space:]]+(nix\.custom\.conf|/etc/nix/nix\.custom\.conf)$' "$NIX_SYSTEM_CONF"; then
-      printf '\n!include nix.custom.conf\n' | sudo tee -a "$NIX_SYSTEM_CONF" > /dev/null
+    if [ ! -f "$NIX_SYSTEM_CONF" ] || ! host_sudo grep -Eq '^!include[[:space:]]+(nix\.custom\.conf|/etc/nix/nix\.custom\.conf)$' "$NIX_SYSTEM_CONF"; then
+      printf '\n!include nix.custom.conf\n' | host_sudo tee -a "$NIX_SYSTEM_CONF" > /dev/null
       echo "    已让 $NIX_SYSTEM_CONF 加载 nix.custom.conf"
     fi
   else

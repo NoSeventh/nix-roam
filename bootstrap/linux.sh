@@ -5,14 +5,32 @@ set -euo pipefail
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-case "${1:-}" in
-  -h|--help)
-    echo '用法：bash bootstrap/bootstrap.sh [--check] [x86_64-linux|aarch64-linux]'
-    exit 0 ;;
-esac
 CHECK_ONLY=false
-if [ "${1:-}" = --check ]; then CHECK_ONLY=true; shift; fi
+CREATE_USER=false
+GRANT_ADMIN=false
+WSL_DEFAULT=false
+CONFIGURE_DAEMON=false
+entry_args=("$@")
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h|--help)
+      echo '用法：bash bootstrap/bootstrap.sh [--check] [--configure-daemon] [--create-user [--grant-admin] [--wsl-default]] [x86_64-linux|aarch64-linux]'
+      exit 0 ;;
+    --check) CHECK_ONLY=true ;;
+    --create-user) CREATE_USER=true ;;
+    --grant-admin) GRANT_ADMIN=true ;;
+    --wsl-default) WSL_DEFAULT=true ;;
+    --configure-daemon) CONFIGURE_DAEMON=true ;;
+    -*) echo "错误：未知选项 $1，请用 --help 查看用法。" >&2; exit 2 ;;
+    *) break ;;
+  esac
+  shift
+done
 [ "$#" -le 1 ] || { echo '错误：参数过多，请用 --help 查看用法。' >&2; exit 2; }
+if [ "$CREATE_USER" = false ] && { [ "$GRANT_ADMIN" = true ] || [ "$WSL_DEFAULT" = true ]; }; then
+  echo '错误：--grant-admin 和 --wsl-default 仅限与 --create-user 一起使用。' >&2
+  exit 2
+fi
 
 # 平台守卫
 if [ "$(uname -s)" != Linux ] || [ -e /etc/NIXOS ]; then
@@ -60,7 +78,7 @@ if [ -z "$REPO_ROOT" ] || [ ! -f "$REPO_ROOT/flake.nix" ] || [ ! -f "$REPO_ROOT/
     exit 1
   fi
   launcher="$(curl -fsSL https://gitee.com/qihaoxu/nix-roam/raw/master/bootstrap/bootstrap.sh)"
-  exec bash -c "$launcher" bootstrap.sh "$@"
+  exec bash -c "$launcher" bootstrap.sh "${entry_args[@]+"${entry_args[@]}"}"
 fi
 cd "$REPO_ROOT"
 
@@ -87,7 +105,7 @@ meta_field() {
 FLAKE_USER="$(meta_field username)"
 TRUSTED_SUBSTITUTERS="$(meta_field substituters)"
 CACHIX_PUBLIC_KEY="$(meta_field nixCommunityCachixKey)"
-CURRENT_USER="$(id -un)"
+CURRENT_USER="$(PATH="$(bootstrap_host_path)" command id -un)"
 EXPECTED_HOME="/home/$FLAKE_USER"
 if grep -q '"homeDirectory"' meta.json; then EXPECTED_HOME="$(meta_field homeDirectory)"; fi
 if ! [[ "$EXPECTED_HOME" =~ ^(/[a-zA-Z0-9_@.+-]+)+$ ]] ||
@@ -99,6 +117,12 @@ if [ "$CURRENT_USER" = "$FLAKE_USER" ] && [ "$HOME" != "$EXPECTED_HOME" ]; then
   echo "错误：当前 HOME 为 $HOME，flake.nix 的目标家目录为 $EXPECTED_HOME。请检查登录环境。" >&2
   exit 1
 fi
+
+if [ "$WSL_DEFAULT" = true ] && [ "$platform" != WSL2 ]; then
+  echo '错误：--wsl-default 仅适用于 WSL2。' >&2
+  exit 2
+fi
+validate_user_request
 
 # 当前 shell 可能还没有加载用户或 daemon 的 profile。
 for nix_bin in "$HOME/.nix-profile/bin" /nix/var/nix/profiles/default/bin; do
@@ -113,8 +137,11 @@ if [ "$CHECK_ONLY" = true ]; then
   printf '家目录      %s\n' "$HOME"
   printf '安装模式    %s\n' "$mode"
   if [ "$mode" = auto ]; then echo '            安装时验证 sudo，成功使用 multi，否则使用 single。'; fi
-  for cmd in nix home-manager curl sudo su; do
+  for cmd in nix home-manager curl; do
     printf '%-12s %s\n' "$cmd" "$(command -v "$cmd" || echo '未找到')"
+  done
+  for cmd in sudo su; do
+    printf '%-12s %s\n' "$cmd" "$(PATH="$(bootstrap_host_path)" type -P "$cmd" || echo '未找到')"
   done
   if [ -d /run/systemd/system ]; then echo 'systemd     可用'; else echo 'systemd     未检测到'; fi
   if [ -d /nix ]; then df -h /nix; else df -h /; fi
@@ -126,13 +153,14 @@ if [ "$CHECK_ONLY" = true ]; then
   for f in "${DOTFILES[@]}"; do
     if [ -f "$f" ] && [ ! -L "$f" ]; then echo "待备份      $f"; fi
   done
-  if [ "$CURRENT_USER" != "$FLAKE_USER" ]; then
-    echo '错误：登录用户与 meta.json 不符。请换用户、修改 username 或在交互安装时选择建号。' >&2
-    rc=1
+  if [ "$CREATE_USER" = true ]; then
+    echo "计划建号    $FLAKE_USER ($EXPECTED_HOME)，管理组=$GRANT_ADMIN，WSL 默认账号=$WSL_DEFAULT"
+    echo '建号后将以新用户重新检查安装条件。'
+    exit 0
   fi
   if have nix; then
     echo '复用已有 Nix，正式安装时再验证 store 连接。'
-    if [ "$mode" = multi ] && ! have sudo; then echo '无 sudo，沿用 daemon 现有缓存信任。'; fi
+    if [ "$mode" = multi ]; then echo "允许补充 daemon 缓存信任：$CONFIGURE_DAEMON"; fi
   fi
   check_install_requirements "$mode" || rc=1
   if [ "$rc" = 0 ]; then echo '本地预检通过。未检查网络、密码或实际构建。'; fi
@@ -164,7 +192,7 @@ restore_dotfiles() {
 }
 
 # 各步骤直接调用，保留 errexit 和备份期间的 EXIT 恢复。
-prepare_user "$platform" "$@"
+if [ "$CREATE_USER" = true ]; then prepare_user "$mode"; fi
 confirm_install_mode "$mode"
 install_nix
 configure_cache

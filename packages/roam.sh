@@ -8,6 +8,8 @@ roam_lib_dir="${ROAM_LIB_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/roam
 # shellcheck source=/dev/null
 source "$roam_lib_dir/core.sh"
 # shellcheck source=/dev/null
+source "$roam_lib_dir/native.sh"
+# shellcheck source=/dev/null
 source "$roam_lib_dir/generations.sh"
 # shellcheck source=/dev/null
 source "$roam_lib_dir/switch.sh"
@@ -46,6 +48,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     module) cmd_module "$@" ;;
     mnt) cmd_mnt "$@" ;;
     size) cmd_size "$@" ;;
+    native) cmd_native "$@" ;;
     info) cmd_info "$@" ;;
     help | -h | --help) usage ;;
     *)

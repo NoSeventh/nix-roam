@@ -24,6 +24,23 @@ nh home switch --diff always --configuration x86_64-linux path:./.
 
 默认日志目录为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`，切换、体检、回滚和挂载操作各自记录日志。
 
+## 使用发行版工具
+
+以下命令可以在任意目录执行，直接从检出使用时把 `roam` 换成 `bash packages/roam.sh`。
+
+```bash
+roam doctor --path gcc ssh git
+roam native gcc --version
+roam native git status
+roam native
+# 完成维护后
+exit
+```
+
+- `roam doctor --path` 列出用户 profile 的命令，对比当前 PATH 和宿主目录中的可执行文件。也可指定多个名字，包括只在宿主存在的命令。输出区分 Nix、Nix 覆盖宿主、宿主、其他路径和缺失。它只查路径，不运行被检查的命令，不写日志，不访问镜像。当前交互 shell 的别名和函数请用 `type -a` 另查。
+- [native.sh](../packages/roam/native.sh) 将子进程的 PATH 限定为 `/usr/sbin:/usr/bin:/sbin:/bin`，清除继承的项目工具链、Nix 和 npm 等环境变量，保留家目录、身份、终端、语言和部分会话连接变量。无参数或指定 `bash` 时使用宿主 Bash 的 `--noprofile --norc`。运行单条命令时传入命令名及其参数，找不到时返回 127，其他情况透传退出码。
+- 子进程与当前用户共用工作目录、文件、权限和网络。Git 仍能读取个人配置，程序也可以主动加载配置或另启登录 shell。此功能只切换命令搜索路径和子进程环境，不能用来隔离不可信程序。
+
 ## 安装体积
 
 在 Git 检出根运行 `roam size`，比较同架构 `.#` 默认配置和 `path:./.` 本机配置。命令离线求值，使用 `nix path-info` 读取已构建的激活包。缺少依赖缓存或产物时会失败，不会自动构建或激活。以 x86_64 为例，可先运行以下命令。
@@ -40,7 +57,11 @@ roam size --top
 
 `roam rollback --list` 列出世代，`roam rollback 21` 激活指定世代。省略编号时选择上一条内容不同的世代。执行前默认确认，`--yes` 跳过确认。重新激活可能生成新的世代号，不会自动修改 Git 检出和本机选配。
 
-`roam gc --dry-run` 预览命令。默认只清理用户的旧世代与无引用路径，保留期限为 14 天。`--older-than 30d` 修改期限，`--all` 删除所有非当前世代。显式加 `--system` 才在用户清理后通过 sudo 清理 root 环境。删除的世代不能直接回滚，仍被其他 GC 根引用的路径会保留。
+使用普通账号运行 `roam gc --dry-run` 预览命令。`roam gc` 默认以当前用户权限清理，保留期限为 14 天。`--older-than 30d` 修改期限，`--all` 删除可清理的所有非当前世代。底层 `nix-collect-garbage` 可能涉及多个可访问的 profile，详见 [Nix 的清理范围](https://nix.dev/manual/nix/2.35/command-ref/nix-collect-garbage.html)。删除的世代不能直接回滚，仍被 GC 根引用的路径会保留。
+
+**单用户 Nix 请省略 `--system`。** 多用户安装可先用 `roam gc --system --dry-run`。脚本要求标准 daemon socket 存在，检查 store、daemon socket 目录、宿主 sudo 和系统清理程序的所有权与路径权限，包括符号链接途经的目录。系统程序从 `/nix/var/nix/profiles/default/bin`、`/usr/bin`、`/bin` 依次选择。仅接受 root 管理的路径，允许多用户 store 常见的 1775 权限。自定义安装路径未通过检查时请由管理员单独维护。
+
+校验失败时，预览也会返回非零，不执行任何清理。校验通过后，实际运行先清理用户环境，成功后再用 sudo 执行已校验的系统程序。预览不会验证 sudo 授权，第二步失败时第一步已删除的世代不会恢复。
 
 ## SSHFS
 

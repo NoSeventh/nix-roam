@@ -12,6 +12,31 @@ printf '#!%s\nprintf "%%s\\n" "$*" >> "$GC_LOG"\n' "$BASH" > "$STUBGC/nix-collec
 # shellcheck disable=SC2016  # 同上
 printf '#!%s\nprintf "sudo %%s\\n" "$*" >> "$GC_LOG"\n' "$BASH" > "$STUBGC/sudo"
 chmod +x "$STUBGC/nix-collect-garbage" "$STUBGC/sudo"
+# Emulate a multi-user store in a copy of the script. All lookups including
+# stat and sudo go to fixtures. The caller's PATH has different commands.
+sys="$WORK/system"
+mkdir -p "$sys/bin" "$sys/nix/var/nix/daemon-socket" "$sys/nix/store/pkg/bin" "$sys/nix/var/nix/profiles"
+socket="$sys/nix/var/nix/daemon-socket/socket"
+touch "$socket"
+ln -s ../../../store/pkg "$sys/nix/var/nix/profiles/default"
+admin="$sys/nix/var/nix/profiles/default/bin/nix-collect-garbage"
+ln -s "$BASH" "$sys/nix/store/pkg/bin/nix-collect-garbage"
+ln -s "$(command -v readlink)" "$sys/bin/readlink"
+mv "$STUBGC/sudo" "$sys/bin/sudo"
+# shellcheck disable=SC2016
+printf '#!%s\necho wrong-sudo >> "$GC_LOG"\n' "$BASH" > "$STUBGC/sudo"
+printf '#!%s\n' "$BASH" > "$sys/bin/stat"
+cat >> "$sys/bin/stat" <<'STUB'
+if [ "${!#}" = "${BAD_PATH:-}" ]; then echo "${BAD_MODE:-1000:755}"; else echo 0:755; fi
+STUB
+chmod +x "$sys/bin/stat" "$STUBGC/sudo"
+# shellcheck disable=SC2016
+sed -e "s| /nix/| $sys/nix/|g" -e "s| /usr/bin/| $sys/usr/bin/|g" \
+    -e "s| /bin/nix-| $sys/bin/nix-|g" -e 's/! -S /! -f /' \
+    -e 's/"$EUID" -eq 0/"0" -eq 1/' "$REPO/packages/roam/gc.sh" > "$WORK/gc.sh"
+# shellcheck source=/dev/null
+source "$WORK/gc.sh" || exit 1
+native_path() { printf '%s' "$sys/bin"; }
 gcr() { # standalone 语义跑 cmd_gc，调用记录落 GCLOG_FILE
   (
     PATH="$STUBGC:$PATH"
@@ -34,10 +59,22 @@ expect_contains 'gc：期限透传' "$(cat "$GCLOG_FILE")" '--delete-older-than 
 out="$(gcr --all)"; rc=$?
 expect_rc 'gc：--all rc=0' 0 "$rc"
 expect_contains 'gc：--all → --delete-old' "$(cat "$GCLOG_FILE")" --delete-old
+rm "$socket"
+out="$(gcr --system 2>&1)"; rc=$?
+expect_rc 'gc：拒绝单用户系统清理' 1 "$rc"
+expect_eq 'gc：拒绝时未执行用户清理' "$(cat "$GCLOG_FILE")" ''
+touch "$socket"
+for part in "$sys/nix/store" "$sys/nix/var/nix/profiles/default" "$sys/nix/store/pkg/bin" "$BASH" "$sys/bin/sudo"; do
+  out="$(BAD_PATH="$part" gcr --system 2>&1)"; rc=$?
+  expect_rc "gc：拒绝用户拥有的路径 $part" 1 "$rc"
+  expect_eq 'gc：校验先于清理' "$(cat "$GCLOG_FILE")" ''
+done
+out="$(BAD_PATH="$sys/nix/store/pkg" BAD_MODE=0:775 gcr --system 2>&1)"; rc=$?
+expect_rc 'gc：拒绝组可写的父目录' 1 "$rc"
 out="$(gcr --system)"; rc=$?
 expect_rc 'gc：--system rc=0' 0 "$rc"
 expect_contains 'gc：--system 用户侧先清' "$(head -n 1 "$GCLOG_FILE")" '--delete-older-than 14d'
-expect_contains 'gc：--system sudo 侧后清' "$(tail -n 1 "$GCLOG_FILE")" 'sudo -H --'
+expect_eq 'gc：sudo 只接收系统安装的命令' "$(tail -n 1 "$GCLOG_FILE")" "sudo -H -- $admin --delete-older-than 14d"
 out="$(gcr --system --dry-run)"; rc=$?
 expect_rc 'gc：系统清理预览 rc=0' 0 "$rc"
 expect_eq 'gc：系统清理预览不执行' "$(cat "$GCLOG_FILE")" ''
