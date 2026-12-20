@@ -106,6 +106,9 @@ cmd_gc() {
     die 'gc: 请去掉外层 sudo，以便先清理你自己的 Home Manager 世代；需要时 gc 会调用 sudo'
   fi
 
+  if [ "$dry_run" = false ] && life_present "$(state_dir)/transactions/uninstall.pending"; then
+    die '卸载尚未完成，请先续做，保留恢复所需的世代'
+  fi
   # 不依赖 sudo 的 PATH；也兼容尚未加载 Nix shell 环境的终端。
   gc_bin="$(type -P nix-collect-garbage || true)"
   if [ -z "$gc_bin" ]; then

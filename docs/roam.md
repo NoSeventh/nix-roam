@@ -32,6 +32,10 @@ nh home switch --diff always --configuration x86_64-linux path:./.
 
 `roam restore --list` 可在任意目录列出可用备份。使用 `roam restore <编号> --dry-run` 预览，确认后运行 `roam restore <编号>`。已有改动默认保留，实际执行后仍有冲突返回 2。需要替换、继续中断的恢复或取消时，请看[恢复规则](backup.md#从备份恢复配置)。Home Manager 托管的文件仍由世代管理。
 
+## 安全卸载
+
+在仓库根运行 `roam uninstall --dry-run`，确认恢复来源和保留项后执行 `roam uninstall`。旧机器需要先核对安装记录。卸载保留 Nix 和独立软件，完成后 `roam` 会从 profile 消失。中断时在原检出运行 `bash packages/roam.sh uninstall --resume --dry-run`。详见[卸载与重装](uninstall.md)。
+
 ## 使用发行版工具
 
 以下命令可以在任意目录执行，直接从检出使用时把 `roam` 换成 `bash packages/roam.sh`。

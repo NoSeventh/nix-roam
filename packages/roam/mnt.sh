@@ -33,6 +33,9 @@ mnt_is_mounted() {
 mnt_start() {
   local lock_file log_file pid attempt rc
   mnt_require findmnt
+  if life_present "$(state_dir)/transactions/uninstall.pending"; then
+    die '卸载尚未完成，暂停启动挂载'
+  fi
   mnt_require sshfs
   mkdir -p "$mnt_mount_point" "$mnt_state_dir" || return
   mnt_is_mounted && return 0

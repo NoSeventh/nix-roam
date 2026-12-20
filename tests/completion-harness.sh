@@ -43,7 +43,7 @@ cd "$REPO" || exit 9
 
 # --- 一级 ---
 got="$(compline roam '' | joined)"
-expect_eq '一级：十五子命令 + help' "$got" 'switch status doctor backup restore rollback gc size check update flake module mnt native info help -h --help'
+expect_eq '一级：十六子命令 + help' "$got" 'switch status doctor backup restore uninstall rollback gc size check update flake module mnt native info help -h --help'
 got="$(compline roam ch | joined)"
 expect_eq '前缀 ch → check' "$got" 'check'
 got="$(compline roam fl | joined)"
@@ -56,6 +56,8 @@ got="$(compline roam check '' | joined)"
 expect_eq 'check：旗标 + 两个目标' "$got" '--build x86_64-linux aarch64-linux'
 got="$(compline roam doctor --o | joined)"
 expect_eq "doctor 离线补全" "$got" "--offline"
+got="$(compline roam uninstall --res | joined)"
+expect_eq "uninstall 中断续做" "$got" "--resume"
 got="$(compline roam restore --res | joined)"
 expect_eq "restore 中断续做" "$got" "--resume"
 got="$(compline roam backup --a | joined)"

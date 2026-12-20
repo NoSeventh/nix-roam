@@ -124,6 +124,11 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   authorization for replacements. Never overwrite managed paths or links.
   Verify the safety snapshot before writing. Hold the shared writer lock and
   keep pending restores resumable. Preview and list must not write.
+- Keep [uninstall](docs/uninstall.md) scoped to a verified nix-roam
+  generation and its matching profile entry. Require a checked snapshot
+  before detaching. Preserve other profiles, numbered generations, native
+  edits and backups. Keep recovery available from the checkout even after
+  roam leaves PATH. Never exercise removal against the real HOME.
 - Keep logging under the state directory and preserve backup and symlink guards.
   Install a missing Home Manager CLI from the locked home configuration.
   Build the activation package before moving dotfiles. On failure only restore
@@ -153,7 +158,7 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   `lib/checks.nix` to check
   input-method-defaults, selection-metadata, shellcheck-scripts and
   roam-unit-tests, including every command library file.
-- `tests/run-all.sh` includes backup and host safety fixtures. The optional
+- `tests/run-all.sh` includes backup, restore, uninstall and host safety fixtures. The optional
   `bash tests/lifecycle.sh` uses a Git HEAD archive, isolated HOME and store
   overlay, read-only host, cached dependencies and no network. Never fall
   back to activation in the real HOME.

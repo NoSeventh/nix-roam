@@ -18,13 +18,20 @@ jq -e --arg user "$user" --arg home "$HOME" \
   "$work/nix-roam/meta.json" >/dev/null || { echo 'lifecycle: account mismatch' >&2; exit 1; }
 nixbin="$(dirname "$(readlink -f "$(command -v nix)")")"
 [[ "$nixbin" = /nix/store/*/bin ]] || { echo 'lifecycle: requires Nix from the store' >&2; exit 1; }
-bwrap --unshare-all --die-with-parent --ro-bind / / --dev /dev --proc /proc \
+# Binding all of / also exposes hidden host SSHFS mounts in mountinfo.
+bwrap --unshare-all --die-with-parent --dev /dev --proc /proc \
+  --ro-bind /etc /etc --ro-bind /usr /usr --ro-bind /bin /bin --ro-bind /sbin /sbin \
+  --ro-bind-try /lib /lib --ro-bind-try /lib64 /lib64 --ro-bind /var /var \
   --tmpfs /home --tmpfs /run --tmpfs /tmp --overlay-src /nix --tmp-overlay /nix \
   --bind "$work" "$HOME" --chdir "$HOME/nix-roam" --clearenv \
   --setenv HOME "$HOME" --setenv USER "$user" --setenv LOGNAME "$user" \
   --setenv PATH "$nixbin:/usr/bin:/bin" --setenv SHELL /bin/bash --setenv LANG C.UTF-8 \
   -- /bin/bash -eu <<'SANDBOX'
 nix --extra-experimental-features 'nix-command flakes' profile add --offline "$(dirname "$(dirname "$(command -v nix)")")"
+mkdir -p "$HOME/independent/share"
+echo keep > "$HOME/independent/share/unrelated"
+nixcmd() { nix --extra-experimental-features 'nix-command flakes' --offline "$@"; }
+nixcmd profile add "$(nixcmd store add-path "$HOME/independent")"
 mkdir -p "$HOME/.config/fish" "$HOME/.config/nix" "$HOME/.ssh"
 echo '#orig' > "$HOME/.bashrc"
 echo '#zsh' > "$HOME/.zshrc"
@@ -78,5 +85,45 @@ cd "$HOME"
 roam backup --list
 roam backup --verify
 if grep -rFq '#private-test' "$state"; then exit 1; fi
+cd "$HOME/nix-roam"
+g="$(readlink -f "$HOME/.local/state/home-manager/gcroots/current-home")"
+tools="$(readlink -f "$g/home-path")/bin"
+profile="$HOME/.nix-profile/manifest.json"
+jq -Sc '.elements|del(."home-manager-path")' "$profile" > "$HOME/others"
+echo '#later' >> "$HOME/.zshrc"
+cp "$file" "$HOME/selection"
+roam uninstall --dry-run
+roam uninstall </dev/null
+test -L "$HOME/.bashrc"
+test ! -e "$state/transactions/uninstall.pending"
+roam uninstall --yes
+hash -r
+test ! -e "$HOME/.nix-profile/bin/roam"
+test -x "$HOME/.nix-profile/bin/nix"
+grep -qx keep "$HOME/.nix-profile/share/unrelated"
+test -x "$HOME/.nix-profile/bin/home-manager"
+test ! -L "$HOME/.local/state/home-manager/gcroots/current-home"
+test ! -L "$HOME/.local/state/nix/profiles/home-manager"
+nix --version
+/bin/bash -lc 'test -n "$BASH_VERSION"'
+bash packages/roam.sh uninstall --yes
+export PATH="$tools:$PATH"
+jq -Sc '.elements' "$profile" | cmp - "$HOME/others"
+printf '#zsh\n#later\n' | cmp - "$HOME/.zshrc"
+printf '#fish\n' | cmp - "$HOME/.config/fish/config.fish"
+grep -qx '#old-nix' "$HOME/.config/nix/nix.conf"
+grep -qx '#orig' "$HOME/.bashrc"
+grep -qx '#private-test' "$HOME/.ssh/id_ed25519"
+cmp "$file" "$HOME/selection"
+roam backup --verify
+echo '#second' > "$HOME/.bashrc"
+export PATH="$HOME/.nix-profile/bin:/usr/bin:/bin"
+bash bootstrap/bootstrap.sh </dev/null
+roam backup --verify
+test -f "$HOME/.config/nix/nix.conf.backup"
+cmp "$HOME/first" "$state"/transactions/uninstall-complete.*/record/baseline/manifest.json
+roam uninstall --yes
+hash -r
+grep -qx '#second' "$HOME/.bashrc"
 SANDBOX
 echo 'lifecycle: PASS'

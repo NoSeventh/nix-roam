@@ -14,6 +14,8 @@ source "$roam_lib_dir/backup.sh"
 # shellcheck source=/dev/null
 source "$roam_lib_dir/restore.sh"
 # shellcheck source=/dev/null
+source "$roam_lib_dir/uninstall.sh"
+# shellcheck source=/dev/null
 source "$roam_lib_dir/native.sh"
 # shellcheck source=/dev/null
 source "$roam_lib_dir/generations.sh"
@@ -45,6 +47,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "$cmd" in
     backup) cmd_backup "$@" ;;
     restore) cmd_restore "$@" ;;
+    uninstall) cmd_uninstall "$@" ;;
     switch) cmd_switch "$@" ;;
     status) cmd_status "$@" ;;
     doctor) cmd_doctor "$@" ;;

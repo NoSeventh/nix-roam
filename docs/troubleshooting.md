@@ -8,6 +8,10 @@ ls -lt "${XDG_STATE_HOME:-$HOME/.local/state}"/nix-roam/linux-*.log
 
 先看失败前最后一个 `N/7` 标记。预检和获取仓库阶段没有安装日志，请看终端输出。分享日志前隐去个人信息。
 
+## 卸载中断或重装
+
+当前 Bash 找不到已缓存的旧命令时先用 `hash -r`。请保留原检出和历史世代，在仓库根运行 `bash packages/roam.sh uninstall --resume --dry-run`。参见[中断后继续](uninstall.md#中断后继续)和[完成和重装](uninstall.md#完成和重装)。未完成的卸载会阻止重新引导。
+
 ## 旧版升级
 
 出现 `checkRoamMigration` 提示时，先从仓库根执行 `bash packages/roam.sh module migrate --dry-run`，按[迁移步骤](bootstrap.md#旧版-linux-迁移)确认选配。旧版命令可能没有 `migrate` 或 `size`。迁移后仍被拦截时请检查工作目录、架构和 `layout`，切换必须使用 `path:./.` 才能读到本机文件。

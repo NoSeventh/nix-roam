@@ -258,7 +258,12 @@ for f in "${DOTFILES[@]}"; do
   [ ! -e "$f" ] || { echo "错误：无法备份 $f。" >&2; exit 1; }
   echo "已备份 $f 到 $backup"
 done
-home-manager switch -b backup --flake "path:./.#${FLAKE_TARGET}"
+# Reinstallation can encounter the first install's .backup files.
+hm_suffix=backup
+for receipt in "$LOG_DIR"/transactions/uninstall-complete.*; do
+  if [ -d "$receipt" ]; then hm_suffix="backup-$TS"; break; fi
+done
+home-manager switch -b "$hm_suffix" --flake "path:./.#${FLAKE_TARGET}"
 trap - EXIT HUP INT TERM
 trap life_unlock EXIT
 backup_after_install "$activation"
@@ -280,7 +285,7 @@ cat <<EOF
 完成。请打开新 shell（或 exec bash -l）以加载新环境。
 
   · 首次激活已完成，无需再次 switch。
-  · 核对日志中的 .bak-$TS 及 Home Manager 创建的 .backup 文件，按需合并原 SSH 主机配置。
+  · 核对日志中的 .bak-$TS 及 Home Manager 创建的 .$hm_suffix 文件，按需合并原 SSH 主机配置。
   · 使用 zsh 或 fish 时请重开交互终端。fish 无 bass 时仅加入 profile 路径。
   · 日常维护：cd "$REPO_ROOT" 后使用 roam status、roam module list 和 roam switch。
 EOF

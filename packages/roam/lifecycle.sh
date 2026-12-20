@@ -30,6 +30,8 @@ life_init() {
   life_tx="$life_root/transactions"
   life_install="$life_root/installation.json"
   life_pending="$life_tx/restore.pending"
+  life_removal="$life_tx/uninstall.pending"
+  life_removed="$life_tx/uninstalled"
   life_path "$life_root"
   case "$life_root/" in
     /nix/store/*) life_error '拒绝写入 Nix store' ;;
@@ -63,6 +65,9 @@ life_lock() {
   (umask 077; mkdir "$life_tx/writer.lock" 2>/dev/null) ||
     life_error "备份写入锁已存在。请确认无其他写入进程后核对 $life_tx/writer.lock"
   trap life_unlock EXIT
+  if [ "${1:-}" != uninstall ] && life_present "$life_removal"; then
+    life_error '有未完成的卸载。请回到仓库运行 bash packages/roam.sh uninstall --resume --dry-run'
+  fi
   if [ "${1:-}" != recovery ] && life_present "$life_pending"; then
     life_error '有未完成的恢复。请先运行 roam restore --resume --dry-run 或 roam restore --cancel'
   fi
@@ -161,11 +166,40 @@ life_start() {
   life_fixed
 }
 
+life_check_removed() {
+  local record="$life_install"
+  life_private "$life_removed" 700
+  life_private "$life_removed/plan.json" 600
+  life_private "$life_removed/plan.sha256" 600
+  life_private "$life_removed/installation.sha256" 600
+  if ! life_present "$record"; then record="$life_removed/installation.json"; fi
+  life_private "$record" 600
+  [ "$(life_sha "$life_removed/plan.json")" = "$(cat "$life_removed/plan.sha256")" ] &&
+    [ "$(life_sha "$record")" = "$(cat "$life_removed/installation.sha256")" ] ||
+    life_error '卸载记录损坏，请先核对上次安装记录'
+}
+
 # A failed installer can change shell files even if no activation was built.
 # Keep the original capture across retries. Only a complete capture is reused.
 life_before_install() (
   umask 077
   local life_stage="$life_tx/initial" life_preview=false active
+  # A completed uninstall ends a baseline's lifetime. Retain its originals
+  # alongside the receipt when a new bootstrap begins, even without jq.
+  if life_present "$life_removed"; then
+    life_check_removed
+    if [ -n "$(life_generation)" ]; then life_error '卸载后已有其他激活世代，请先核对安装记录'; fi
+    local old archive
+    for old in "$life_install" "$life_root/baseline"; do
+      if life_present "$old"; then
+        if life_present "$life_removed/${old##*/}"; then life_error '上次卸载存档冲突'; fi
+        mv "$old" "$life_removed/"
+      fi
+    done
+    archive="$(mktemp -d "$life_tx/uninstall-complete.XXXXXXXX")"
+    mv "$life_removed" "$archive/record"
+    echo "上次安装记录已保存到 $archive/record"
+  fi
   if life_present "$life_install" || life_present "$life_root/baseline"; then return 0; fi
   if life_present "$life_stage"; then
     life_check_initial
