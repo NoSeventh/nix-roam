@@ -186,6 +186,14 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   `lib/checks.nix` to check
   input-method-defaults, selection-metadata, shellcheck-scripts and
   roam-unit-tests, including every command library file.
+- `tests/suite.sh` holds the only plan of offline test scripts, one
+  `group script` line each in run order. `tests/run-all.sh` and the
+  `tests/roam-functions.sh` compat entry both dispatch through it.
+  Register new offline scripts there and in the expectations pinned in
+  `tests/scheduler.sh`. Never discover tests by scanning `tests/` or
+  derive script paths from arguments. `--group` and `--timings` are
+  development shortcuts; a validation pass needs the default full run.
+  Keep `--list` and `--help` read-only.
 - `tests/run-all.sh` includes backup, restore, uninstall and host safety fixtures. The optional
   `bash tests/lifecycle.sh` uses a Git HEAD archive, isolated HOME and store
   overlay, read-only host, cached dependencies and no network. Cache the

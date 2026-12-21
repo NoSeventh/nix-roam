@@ -110,6 +110,8 @@ nix flake check
 roam check x86_64-linux aarch64-linux
 ```
 
+开发期间可用 `bash tests/run-all.sh --group <分组>` 只运行相关分组，`--timings` 查看耗时。分组职责与三种验证的区别见[如何验证](docs/host-safety.md#如何验证)。选择性运行不能替代完整回归。
+
 需要验证真实安装、卸载和登录环境时，可按[隔离生命周期测试](docs/host-safety.md#隔离生命周期测试)准备缓存，运行 `bash tests/lifecycle.sh`。
 
 CI 求值两个架构的默认输出并构建 x86_64。`bash tests/linux-matrix.sh --build` 在隔离的 HEAD 快照上逐个求值模块并构建全开组合。更多说明见[维护规则](AGENTS.md)和[验证记录](docs/VALIDATION.md)。

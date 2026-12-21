@@ -148,7 +148,7 @@
 
 ## 如何验证
 
-`bash tests/run-all.sh` 和 `nix flake check` 均包含以下测试。它们使用临时 HOME、模拟凭据和本地替身。
+`bash tests/run-all.sh` 和 `nix flake check` 均包含以下测试。它们使用临时 HOME、模拟凭据和本地替身，每个脚本在独立 Bash 进程中运行。任一脚本失败后仍继续执行其余脚本，全部通过时最后一行为 `run-all: ALL PASS`，否则为 `run-all: FAILURES` 并以非零退出。
 
 - [快照清理](../tests/roam-snapshots.sh)验证分组保留、旧清单、恢复引用、重装归档、目录替换、部分删除和只读审计。
 - [恢复记录与迁移备份](../tests/roam-history.sh)验证每组期限与份数、引用释放、目录异常、交互期间替换、清理中断、只读诊断和实际删除范围。
@@ -160,6 +160,38 @@
 - [凭据保护](../tests/host-secrets.sh)动态生成标记，检查输入、轮换、模拟更名失败、命令输出、日志、快照、临时 Git 索引和调用 Nix 前的拒绝行为。
 - [引导流程](../tests/bootstrap-flow.sh)使用系统命令替身，核对异常配置在提权或调用 Nix 前被拒绝。
 - [并发和信号测试](../tests/host-concurrency.sh)用管道同步多个 CLI 进程，检查写入互斥、日志失败、信号处理和残留锁。另在模拟引导、恢复和卸载过程中注入中断和并发请求。
+
+### 运行与分组
+
+脚本及其分组只登记在 [suite.sh](../tests/suite.sh)，入口不扫描目录，可从任意目录启动。完整离线回归不带参数运行；开发期间可按分组选择，或查看同一次运行的耗时。
+
+```bash
+bash tests/run-all.sh --list
+bash tests/run-all.sh
+bash tests/run-all.sh --timings
+bash tests/run-all.sh --group lifecycle --group safety --timings
+```
+
+| 分组 | 覆盖 | 修改以下内容后优先运行 |
+|---|---|---|
+| `core` | 目标与账号探测、世代、`native` 与 `doctor --path`、依赖输入、`mnt`、`gc`、`check`、`switch`、`size` | `packages/roam/` 的 `core.sh`、`diagnostics.sh`、`generations.sh`、`gc.sh`、`inputs.sh`、`mnt.sh`、`native.sh`、`switch.sh`、`check.sh`，`home/session-path.bash` |
+| `modules` | 注册表一致性、选配读写、`module` 子命令和旧选配迁移 | `modules/registry.json`、`packages/roam/modules.sh`、`lib/selection.nix` |
+| `lifecycle` | 备份、恢复、卸载的完整离线流程与故障注入 | `packages/roam/` 的 `backup.sh`、`restore.sh`、`uninstall.sh`、`lifecycle.sh` |
+| `safety` | 只读诊断，日志、快照与历史清理，宿主路径、权限、凭据、文件审计和并发边界 | `packages/roam/` 的 `safety.sh`、`prune*.sh`，`packages/roam/lifecycle.sh` 中的日志与锁 |
+| `bootstrap` | 引导辅助函数和两个入口的完整模拟安装 | `bootstrap/` |
+| `repository` | pre-push 门控与快照、补全、仓库引用，以及测试入口自身的调度 | `.githooks/pre-push`、`packages/roam-completion.bash`、`tests/` |
+
+`--list` 按执行顺序列出“分组 脚本”，加 `--group` 只列一个分组。它和 `--help` 都不运行测试。`--group` 可重复指定，执行顺序始终是清单顺序。`bash tests/roam-functions.sh` 保留为只运行全部 `roam-*.sh` 的兼容入口。未知分组或选项以 2 退出，且不运行测试。分组只用于开发期间的快速反馈：各脚本共享被测代码，提交前的验收仍需不带参数的完整运行。
+
+`--timings` 在测试结束后输出每个脚本的结果与耗时、各分组累计、总耗时和最慢的五项。它不重跑测试，也不改变测试输出和退出码。耗时用 GNU `date` 取毫秒，无法取得时在运行任何测试前报错退出。
+
+### 与其他验证的区别
+
+| | 完整离线回归 | Nix flake check | 隔离生命周期测试 |
+|---|---|---|---|
+| 命令 | `bash tests/run-all.sh` | `nix flake check` | `bash tests/lifecycle.sh` |
+| 内容 | 上表全部分组，以替身代替 Nix、安装器和特权工具 | 输入法默认值、选配元数据、ShellCheck，并在 Nix 沙箱中把 `ROAM_TEST_REPO` 指向 store 副本，重跑同一份离线回归 | Git HEAD 副本、断网 Bubblewrap、临时 HOME 和 Nix 写入层中的真实引导、切换、恢复和卸载 |
+| 需要 | Bash、GNU 工具、jq、Git | Nix 和已锁定的输入 | Nix、Bubblewrap 和[本地缓存](#隔离生命周期测试)，手动启动 |
 
 ## 隔离生命周期测试
 
