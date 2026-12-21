@@ -87,6 +87,7 @@ roam switch
 | [安全卸载，保留 Nix](docs/uninstall.md) | `roam uninstall --dry-run`、`roam uninstall` |
 | 查看和校验备份 | `roam backup --list`、`roam backup --verify` |
 | [统计历史数据、预览和清理日志](docs/roam.md#历史数据与日志清理) | `roam prune --list` 查看占用，`roam prune` 只读预览，`roam prune --logs` 确认后仅删除过期运行日志 |
+| [查看快照用途与保留原因](docs/backup.md#快照保留与清理) | `roam prune --snapshots --list` 查看引用，`roam prune --snapshots --dry-run` 预览，`roam prune --snapshots` 确认后清理 |
 | 预览清理旧世代 | `roam gc --dry-run` |
 | 查阅依赖、更新指定输入 | `roam flake --all`、`roam update nixpkgs nixvim` |
 

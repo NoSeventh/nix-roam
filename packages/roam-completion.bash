@@ -70,7 +70,7 @@ _roam()
                 case "$prev" in
                     --older-than) list="30d 60d 90d" ;;
                     --keep) list="3 5 10" ;;
-                    *) list="--list --dry-run --logs --older-than --keep --yes --help" ;;
+                    *) list="--list --dry-run --logs --snapshots --older-than --keep --yes --help" ;;
                 esac
                 ;;
             gc)

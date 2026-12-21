@@ -51,7 +51,7 @@ id="${result%%$'\t'*}"
 snap="$state/snapshots/$id"
 manifest="$snap/manifest.json"
 jq -e --arg file "$local_file" '
-  .kind=="snapshot" and
+  .version==1 and .kind=="snapshot" and .purpose=="manual" and
   any(.files[]; .path==".bashrc" and .mode=="644") and
   any(.files[]; .path==".profile" and .type=="link") and
   any(.files[]; .path==".bash_profile" and .type=="absent") and

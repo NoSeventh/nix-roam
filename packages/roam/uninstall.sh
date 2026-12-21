@@ -219,7 +219,7 @@ uninstall_files() {
 
 uninstall_begin() {
   local snapshot_id tmp
-  backup_create snapshot "$gen" false
+  backup_create snapshot "$gen" false pre-uninstall
   backup_check "$life_root/snapshots/$snapshot_id" "$snapshot_id"
   echo "卸载前安全快照 $snapshot_id"
   tmp="$(mktemp -d "$life_tx/uninstall.XXXXXXXX")"

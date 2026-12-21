@@ -32,6 +32,8 @@ source "$roam_lib_dir/gc.sh"
 # shellcheck source=/dev/null
 source "$roam_lib_dir/prune.sh"
 # shellcheck source=/dev/null
+source "$roam_lib_dir/prune-snapshots.sh"
+# shellcheck source=/dev/null
 source "$roam_lib_dir/modules.sh"
 # shellcheck source=/dev/null
 source "$roam_lib_dir/mnt.sh"

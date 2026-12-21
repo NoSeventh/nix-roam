@@ -175,11 +175,32 @@ test ! -e "$state/$old"
 test -f "$state/mnt.log"
 roam backup --verify
 id="$(roam restore --list | awk '$2=="snapshot" {print $1}')"
+# Age one unreferenced test snapshot. Keep the real restore source intact.
+old="$(roam backup)"
+old="${old##*/}"
+dir="$state/snapshots/$old"
+sed -i 's/"created": "[0-9]*-[0-9]*"/"created": "20010101-000000"/' "$dir/manifest.json"
+sha256sum <"$dir/manifest.json" | cut -d' ' -f1 > "$dir/manifest.sha256"
+audit_begin /tmp
+roam prune --snapshots --list --keep 1 >/tmp/snapshot-plan
+roam prune --snapshots --dry-run --keep 1
+audit_end snapshot-preview
+assert_clean /tmp/snapshot-plan
+grep -q "清理  $old  manual" /tmp/snapshot-plan
+audit_begin /tmp
+roam prune --snapshots --yes --keep 1
+audit_end snapshot-prune .local/state/nix-roam/snapshots \
+  ".local/state/nix-roam/snapshots/$old" ".local/state/nix-roam/snapshots/$old/*"
+test ! -e "$dir"
+roam backup --verify
 rm "$HOME/.bash_login"
 echo '{"modules":["rust"]}' > "$file"
 roam restore "$id" --dry-run
 test ! -e "$HOME/.bash_login"
 roam restore "$id" --replace "$file" --yes
+roam prune --snapshots --list >/tmp/restore-refs
+grep -q "引用 source  $id" /tmp/restore-refs
+grep -q "引用 pre-restore .* pre-restore " /tmp/restore-refs
 grep -qx '#recover' "$HOME/.bash_login"
 jq -e '.modules==[] and .layout=="scenarios-v1"' "$file" >/dev/null
 test "$(readlink "$HOME/.bashrc")" = "$before"
@@ -228,6 +249,8 @@ bash packages/roam.sh uninstall --yes
 export PATH="$tools:$PATH"
 bash packages/roam.sh doctor --safety > /tmp/removed.log
 grep -q "已有完整卸载回执" /tmp/removed.log
+bash packages/roam.sh prune --snapshots --list >/tmp/uninstall-refs
+grep -q "引用 pre-uninstall .* pre-uninstall " /tmp/uninstall-refs
 jq -Sc '.elements' "$profile" | cmp - "$HOME/others"
 printf 'export FIXTURE_RC=zsh\n#later\n' | cmp - "$HOME/.zshrc"
 printf 'set -gx FIXTURE_RC fish\n' | cmp - "$HOME/.config/fish/config.fish"
@@ -242,6 +265,8 @@ bash bootstrap/bootstrap.sh </dev/null
 roam backup --verify
 test -f "$HOME/.config/nix/nix.conf.backup"
 cmp "$HOME/first" "$state"/transactions/uninstall-complete.*/record/baseline/manifest.json
+roam prune --snapshots --list >/tmp/archived-refs
+grep -q "引用 pre-uninstall " /tmp/archived-refs
 # Three deliberate edits after installation: reclaim a managed file, replace
 # another with a native link, and customize the inside of a loader.
 test -L "$HOME/.profile"

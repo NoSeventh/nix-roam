@@ -22,8 +22,8 @@ usage() {
                      y/N 确认、--yes 跳过、--list 只列；更深的回退用显式世代号）
   gc [选项]         清理旧世代与无引用路径（--older-than Nd / --all / --system /
                     --dry-run；默认只清理用户环境；无需检出目录）
-  prune [--list | --dry-run] [--logs] [--older-than Nd] [--keep N] [--yes]
-                     统计历史数据，默认只预览。仅 --logs 可删除运行日志（无需检出目录）
+  prune [--list | --dry-run] [--logs | --snapshots] [--older-than Nd] [--keep N] [--yes]
+                     统计历史数据，默认只预览。按类别确认清理日志或快照（无需检出目录）
   size [--top]      对比已构建的默认和本机运行闭包，可列出最大的十个路径
   check [--build] [目标...]
                      验证目标：默认求值（nix eval --raw …drvPath，CI 第一层）；

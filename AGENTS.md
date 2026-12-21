@@ -40,9 +40,12 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   `flake.lock` after validating affected targets. `nix-channel --update` leaves
   the lock unchanged.
 - Keep [prune](docs/roam.md#历史数据与日志清理) read-only by default.
-  Only explicit `--logs` may remove eligible top-level run logs. Confirm,
-  take the shared lock, compare the plan and recheck each file. Protect
-  snapshots, transactions, backups, backend files and locks. Exercise
+  Only explicit `--logs` may remove eligible top-level run logs. Keep
+  [`--snapshots`](docs/backup.md#快照保留与清理) separate. Only prune expired,
+  verified, unreferenced snapshots with a known purpose beyond the per-class
+  minimum. Protect baseline, adopted and legacy snapshots, all transaction
+  references including archives, migration backups, backend files and locks.
+  Confirm, take the shared lock, compare the plan and recheck each file. Exercise
   deletion only in disposable state. Skip redundant SSHFS startup logs
   for existing mounts without touching the mount point.
 - Manual `roam gc` defaults to 14 days. System/root cleanup requires explicit
@@ -142,8 +145,8 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   Keep tokens out of logs, backups and path flake inputs. Verify existing
   destinations before appending. Never chmod an existing mount point.
 - Use the lifecycle writer lock for profile changes, configuration writes,
-  updates, log deletion, actual GC and SSHFS startup. Keep previews, mount status and stop
-  available. Never reclaim a stale lock automatically.
+  updates, log or snapshot deletion, actual GC and SSHFS startup. Keep
+  previews, mount status and stop available. Never reclaim a stale lock automatically.
 - Keep logging under the state directory and preserve backup and symlink guards.
   Install a missing Home Manager CLI from the locked home configuration.
   Build the activation package before moving dotfiles. On failure only restore

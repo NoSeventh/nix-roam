@@ -66,6 +66,8 @@ count=$((count+1))
 cli backup --list
 id="$(cut -f1 "$work/report")"
 readonly_case backup --verify
+readonly_case prune --snapshots --list
+readonly_case prune --snapshots --dry-run
 readonly_case prune --list
 readonly_case doctor --safety
 readonly_case restore --list

@@ -4,14 +4,16 @@
 # shellcheck disable=SC2154
 prune_usage() {
   cat <<'HELP'
-用法：roam prune [--list | --dry-run] [--logs] [--older-than Nd] [--keep N] [--yes]
+用法：roam prune [--list | --dry-run] [--logs | --snapshots] [--older-than Nd] [--keep N] [--yes]
   无参数、--dry-run  只读预览，列出候选日志
   --list             只读统计空间与数量，加 --logs 仅统计日志
   --logs             仅清理历史运行日志，先预览并确认，--yes 可跳过确认
-  --older-than Nd    仅考虑修改时间早于 N 天前的日志
+  --snapshots        单独按用途和引用清理快照。用 --dry-run 预览，--list 查看保护原因
+  --older-than Nd    仅考虑早于 N 天前的日志（修改时间）或快照（创建时间）
   --keep N           每类至少保留最新 N 份，天数和份数均为正整数
 引导和回滚默认保留 90 天且至少 3 份，其他类别 30 天且至少 5 份。
-保留备份、快照、事务、mnt.log、锁及未知文件。不执行 Nix GC。
+快照默认保留天数和最低份数为手动 90/10、恢复前 180/5、卸载前 365/3。
+保护基线、接管、被引用和用途不明的快照，保留事务、迁移备份、mnt.log 和锁。
 HELP
 }
 
@@ -103,13 +105,17 @@ prune_inventory() {
   done
 }
 
-prune_apply() {
-  local action kind row name current removed=0
+prune_lock() {
   prune_mount_guard
   life_init "$life_host" read
   [ . -ef "$life_root" ] || die '状态目录已变化，请重新预览'
   life_lock
   if life_present "$life_tx/initial"; then die '首次引导尚未完成，保留日志'; fi
+}
+
+prune_apply() {
+  local action kind row name current removed=0
+  prune_lock
   current="$(prune_plan)" || die '无法复核日志清单'
   [ "$current" = "$plan" ] || die '日志清单已变化，未删除，请重新预览'
   while read -r action kind row; do
@@ -126,13 +132,14 @@ prune_apply() {
 }
 
 cmd_prune() (
-  local logs=false dry=false yes=false list=false days='' keep='' now plan pattern answer
+  local logs=false snapshots=false dry=false yes=false list=false days='' keep='' now plan pattern answer
   export LC_ALL=C
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --list) list=true ;;
       --dry-run) dry=true ;;
       --logs) logs=true ;;
+      --snapshots) snapshots=true ;;
       --yes) yes=true ;;
       --older-than)
         [[ -z "$days" && "${2:-}" =~ ^[1-9][0-9]{0,4}d$ ]] || die '请指定一次 --older-than Nd（1 至 99999 天）'
@@ -146,12 +153,17 @@ cmd_prune() (
     shift
   done
   if [ "$list" = true ] && [ "$dry" = true ]; then die '--list 与 --dry-run 不能混用'; fi
-  if [ "$yes" = true ] && { [ "$logs" = false ] || [ "$dry" = true ] || [ "$list" = true ]; }; then
-    die '--yes 只能用于实际清理 --logs'
+  if [ "$snapshots$logs" = truetrue ]; then die '--logs 与 --snapshots 不能混用'; fi
+  if [ "$yes" = true ] && { [ "$logs$snapshots" = falsefalse ] || [ "$dry" = true ] || [ "$list" = true ]; }; then
+    die '--yes 只能用于实际清理 --logs 或 --snapshots'
   fi
   life_paths "$(standalone_target)"
   life_path "$life_root"
-  if ! life_present "$life_root"; then echo '尚无状态目录，候选日志 0 份'; return; fi
+  if ! life_present "$life_root"; then
+    if [ "$snapshots" = true ]; then echo '尚无状态目录，候选快照 0 份'
+    else echo '尚无状态目录，候选日志 0 份'; fi
+    return
+  fi
   prune_mount_guard
   life_init "$life_host" read
   cd -P -- "$life_root" || die '无法进入状态目录'
@@ -159,6 +171,7 @@ cmd_prune() (
   [ -r . ] && [ . -ef "$life_root" ] || die '无法核对状态目录'
   pattern='./(linux|switch|rollback|doctor|mnt-start|mnt-stop)-[0-9]{8}-[0-9]{6}(\.[a-zA-Z0-9]{8})?\.log'
   now="$(date +%s)"
+  if [ "$snapshots" = true ]; then prune_snapshots; return; fi
   echo "引导和回滚各保留 ${days:-90} 天、至少 ${keep:-3} 份，其他类别各保留 ${days:-30} 天、至少 ${keep:-5} 份。"
   plan="$(prune_plan)" || die '无法扫描运行日志'
   if [ "$list" = true ] && [ "$logs" = false ]; then prune_inventory; fi

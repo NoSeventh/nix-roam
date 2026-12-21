@@ -40,7 +40,7 @@ backup_history() {
 
 backup_manifest() {
   local dir="$1" kind="$2" name="$3" gen="$4"
-  jq -Rn --arg kind "$kind" --arg id "$name" --arg gen "$gen" '
+  jq -Rn --arg kind "$kind" --arg id "$name" --arg gen "$gen" --arg purpose "${5:-manual}" '
     [inputs | split("\t")] as $rows | $rows[0] as $h |
     {version:1, kind:$kind, id:$id, uid:($h[0]|tonumber), host:$h[1], home:$h[2],
      created:$h[3], generation:$h[4], hadNix:($h[5]=="yes"), hadHomeManager:($h[6]=="yes"),
@@ -48,7 +48,7 @@ backup_manifest() {
        .key as $i | .value |
        {scope:.[0],path:.[1],type:.[2],mode:.[3],sha256:.[4],loader:.[5],
         blob:(if .[4]=="-" then null else $i end)}
-     ))}' "$dir/index" > "$dir/manifest.json"
+     ))} + (if $kind=="snapshot" then {purpose:$purpose} else {} end)' "$dir/index" > "$dir/manifest.json"
   life_sha "$dir/manifest.json" > "$dir/manifest.sha256"
   rm "$dir/index"
 }
@@ -118,7 +118,7 @@ backup_install_record() (
 
 backup_publish() {
   local kind="$1" id="$2" gen="$3" dest="$4"
-  backup_manifest "$life_stage" "$kind" "$id" "$gen"
+  backup_manifest "$life_stage" "$kind" "$id" "$gen" "${5:-manual}"
   backup_check "$life_stage" "$id"
   mv -nT "$life_stage" "$dest"
   [ ! -e "$life_stage" ] || life_error '备份目标已存在，未覆盖'
@@ -224,7 +224,7 @@ backup_create() {
   [ "$active" = "$(life_generation)" ] || life_error '备份期间激活世代发生变化，未发布快照，请重试'
   snapshot_id="${life_stage##*/}"
   dest="$life_root/snapshots/$snapshot_id"
-  backup_publish "$action" "$snapshot_id" "$active" "$dest"
+  backup_publish "$action" "$snapshot_id" "$active" "$dest" "${4:-manual}"
   if [ "$action" = adopted ]; then backup_install_record "$dest" "$active"; fi
 }
 

@@ -182,7 +182,7 @@ restore_rows() {
 
 restore_begin() {
   local snapshot_id tmp
-  backup_create snapshot "$active" false
+  backup_create snapshot "$active" false pre-restore
   safety_dir="$life_root/snapshots/$snapshot_id"
   echo "恢复前安全快照 $snapshot_id"
   [ "$(life_sha "$source_dir/manifest.json")" = "$source_sha" ] || life_error '恢复清单已变化'

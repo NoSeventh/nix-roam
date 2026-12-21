@@ -64,7 +64,7 @@ for bad in 0d -1d 999999d 1 +1d 2w 01d; do run 1 'older-than' --older-than "$bad
 run 1 'keep' --keep 0
 run 1 'keep' --keep 2 --keep 3
 run 1 'older-than' --older-than
-run 1 '参数错误' --snapshots
+run 1 '不能混用' --snapshots --logs
 run 1 '参数错误' --all
 run 1 '实际清理' --yes
 run 1 '实际清理' --logs --yes --dry-run

@@ -72,6 +72,8 @@ interrupted_removal() (
   test ! -e "$HOME/.nix-profile/bin/roam"
   test -L "$HOME/.bashrc"
   test -d "$state/transactions/uninstall.pending"
+  PATH="$generation/home-path/bin:$PATH" bash packages/roam.sh prune --snapshots --list >/tmp/pending-refs
+  grep -q "引用 pre-uninstall " /tmp/pending-refs
   if PATH=/usr/bin:/bin /bin/bash packages/roam.sh doctor --safety > /tmp/pending; then exit 1; fi
   grep -q "uninstall --resume --dry-run" /tmp/pending
   PATH=/usr/bin:/bin /bin/bash packages/roam.sh uninstall --resume --dry-run
