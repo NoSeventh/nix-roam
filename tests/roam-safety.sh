@@ -22,7 +22,7 @@ pkg="$prefix-home-manager-path"
 tree="$prefix-home-manager-files"
 manifest="$prefix-profile/manifest.json"
 token="$HOME/.config/nix/github-access-tokens.conf"
-mkdir -p "$HOME" tools "$ROAM_LIB_DIR"
+mkdir "$HOME" tools
 # Preserve the real EUID check in safety diagnostics.
 fixture_copy_roam_lib "$repo" "$ROAM_LIB_DIR" --store "$work/store"
 fixture_stub_forbidden "$work/tools" "$work/forbidden" 91 \

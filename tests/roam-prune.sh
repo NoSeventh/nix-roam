@@ -15,7 +15,7 @@ export ROAM_LIB_DIR="$work/lib"
 cd "$work"
 root="$XDG_STATE_HOME/nix-roam"
 tx="$root/transactions"
-mkdir "$HOME" tools "$ROAM_LIB_DIR"
+mkdir "$HOME" tools
 # Simulate mountinfo and, in root-only build sandboxes, a regular caller.
 fixture_copy_roam_lib "$repo" "$ROAM_LIB_DIR" --non-root --mountinfo "$work/mountinfo"
 echo '1 0 1:0 / / rw - rootfs rootfs rw' > mountinfo

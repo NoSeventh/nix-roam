@@ -12,7 +12,7 @@ umask 077
 export HOME="$work/home" XDG_STATE_HOME="$work/home/state" ROAM_LIB_DIR="$work/lib" LC_ALL=C TZ=UTC0
 unset ROAM_MNT_MOUNT_POINT ROAM_MNT_STATE_DIR
 cd "$work"
-mkdir "$HOME" lib tools repo
+mkdir "$HOME" tools
 fixture_copy_roam_lib "$repo" "$ROAM_LIB_DIR" --non-root
 export REAL_DATE REAL_UNLINK
 REAL_DATE="$(command -v date)"

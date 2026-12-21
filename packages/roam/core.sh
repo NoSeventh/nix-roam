@@ -19,9 +19,10 @@ usage() {
 软件与模块
   module <动作> [名...]  管理 local.<架构>.json：init / list / enable / disable [--host K]
                          migrate 为显式旧版迁移（--dry-run 预览，--keep-selection 保留原名单）
-  update [输入...|--all] 更新 flake.lock（默认交互选择，--all 或回车全量）；提交与切换需手动
+  update [输入...|--all] 更新 flake.lock（--all、回车或非交互 EOF 均更新全部输入）
+                         检查差异后手动提交和切换
   flake [-a|--all]       本地查看 flake.lock 输入版本（--all 含传递节点）
-  check [--build] [目标] 求值或构建 x86_64-linux / aarch64-linux（默认本机；可多选）
+  check [--build] [目标...] 求值或构建 x86_64-linux / aarch64-linux（默认本机；可多选）
   size [--top]           对比已构建的默认与本机运行闭包体积（--top 列前十路径）
 
 备份与恢复
@@ -29,7 +30,7 @@ usage() {
                          备份配置或接管旧安装（--dry-run 只读预览，不写入状态目录）
   backup --list | --verify [编号]
                          [仓库外可用] 列出或校验备份快照
-  restore <编号> [--dry-run] [--replace 相对路径] [--yes]
+  restore <编号|baseline> [--dry-run] [--replace 相对路径]... [--yes]
                          默认只补齐缺失普通文件；替换已有文件须点名 --replace
   restore --list | --resume | --cancel
                          --list [仓库外可用]；--resume/--cancel 处理中断的恢复事务
@@ -39,14 +40,17 @@ usage() {
 
 环境维护
   gc [--dry-run] [--older-than Nd | --all] [--system]
-                         [仓库外可用] 清理旧世代（默认用户环境 14 天）；--system 仅限多用户安装
+                         [仓库外可用] 清理旧世代与无引用路径，默认用户环境 14 天
+                         删除的世代无法直接回滚，--system 仅限多用户安装
   prune [--list | --dry-run] [--logs | --snapshots | --transactions | --migrations]
-                         [仓库外可用] 默认只读预览日志；实际清理须显式指定单类并确认（支持 --older-than/--keep/--yes）
+                         [仓库外可用] 默认只读预览日志，实际清理须显式指定单类
+                         --older-than Nd 和 --keep N 调整保留策略，--yes 跳过交互确认
   native [命令 [参数...]] [仓库外可用] 以宿主 PATH 启动命令，默认打开干净 Bash
   mnt [start|stop|status] [仓库外可用] 管理 Juno SSHFS 挂载（默认 status，只查挂载表）
 
 帮助
-  help | -h | --help     显示本帮助（支持子命令 --help：backup、restore、uninstall、gc、prune、module、mnt、native）
+  help | -h | --help     [仓库外可用] 显示本帮助。以下子命令支持单独加 --help
+                         backup、restore、uninstall、gc、prune、module、mnt、native
 EOF
 }
 

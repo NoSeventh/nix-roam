@@ -4,6 +4,15 @@
 
 多系统时期的完整记录可在有提交历史的检出中用 `git show b393582:docs/VALIDATION.md` 查阅。旧版实现见 `d4e6df9`。主线从下方 2026-12-18 的迁移开始。
 
+## 2026-12-21 第六轮 6.2 与 6.3 复核
+
+Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 2.35.2，无 `/etc/NIXOS`。复核 `b9ce7f9` 和 `ac1cdb2`。与 `6026497` 对照，原 28 个脚本分组和顺序保持一致，原有安全场景保留，生产改动限于 `usage()`。帮助补充非交互 EOF 全量更新、基线恢复、GC 删除后果和清理确认提示。未激活、未运行完整生命周期或模块构建矩阵，`flake.lock` 与本机选配摘要未变。
+
+- 在临时副本复现测试库加载时写文件、输出和改变 umask 仍通过，帮助在 HOME 留下文件也未被发现。修复后拒绝加载期命令，逐次审计帮助入口的 HOME、工作目录和状态目录，区分 stdout 与 stderr。另注入调用 Git、错误输出通道、帮助或文档缺命令，均被拦截。禁止桩针对维护命令，正常帮助仍使用 uname、cat 等基础工具。
+- 测试副本只在新建目录内写入，命令桩拒绝覆盖旧文件或链接，检测泄密标记时读取异常也会失败。GC 测试把最终链接目标留在临时目录，独立核对链接和目标文件属主。原来通过 Nix profile 的 Bash 启动会误报 2 项，修复后该 Bash 和系统 Bash 各通过 74 项。
+- `bash tests/run-all.sh` 与 `nix flake check --offline -L` 均通过，逐脚本对照为 29 个脚本、1,115 项。Bash 3.2.57 通过全部改动脚本的语法检查，以及公共库自测、帮助与补全、GC 所在的命令测试和 7 个迁移脚本共 435 项。ShellCheck、文档链接与锚点、`git diff --check` 通过。
+- 两个 Linux 默认输出求值及 `nix flake check --offline --all-systems --no-build` 通过。x86_64 默认和本机选配均经 `nix build --offline --no-link` 构建并通过隔离的 `tests/profile-tools.sh`。与第二批前的产物对比，`home-files` 相同，`home-path/bin` 含隐藏条目分别为 298 / 450 项，仅 `roam` 链接变化。仓库外两套产物的四个帮助入口与源码输出逐字节一致，列出的 8 个子命令帮助可用。ARM64 仅求值。
+
 ## 2026-12-21 第六轮 6.3  roam 一级帮助整理与命令一致性检查
 
 Gentoo Linux 2.18、WSL2 x86_64、独立单用户 Nix 2.35.2，无 `/etc/NIXOS`。未激活配置、未改动真实 HOME、软件包、模块选配、`flake.lock`、工作流或钩子。

@@ -20,7 +20,11 @@ socket="$sys/nix/var/nix/daemon-socket/socket"
 touch "$socket"
 ln -s ../../../store/pkg "$sys/nix/var/nix/profiles/default"
 admin="$sys/nix/var/nix/profiles/default/bin/nix-collect-garbage"
-ln -s "$BASH" "$sys/nix/store/pkg/bin/nix-collect-garbage"
+# Keep the final symlink target inside the fixture even if $BASH itself
+# goes through a profile symlink. Inject ownership failures on that exact file.
+gc_target="$sys/nix/store/pkg/gc-target"
+cp "$STUBGC/nix-collect-garbage" "$gc_target" || exit 1
+ln -s ../gc-target "$sys/nix/store/pkg/bin/nix-collect-garbage" || exit 1
 ln -s "$(command -v readlink)" "$sys/bin/readlink"
 mv "$STUBGC/sudo" "$sys/bin/sudo"
 # shellcheck disable=SC2016
@@ -64,7 +68,8 @@ out="$(gcr --system 2>&1)"; rc=$?
 expect_rc 'gc：拒绝单用户系统清理' 1 "$rc"
 expect_eq 'gc：拒绝时未执行用户清理' "$(cat "$GCLOG_FILE")" ''
 touch "$socket"
-for part in "$sys/nix/store" "$sys/nix/var/nix/profiles/default" "$sys/nix/store/pkg/bin" "$BASH" "$sys/bin/sudo"; do
+for part in "$sys/nix/store" "$sys/nix/var/nix/profiles/default" "$sys/nix/store/pkg/bin" \
+  "$sys/nix/store/pkg/bin/nix-collect-garbage" "$gc_target" "$sys/bin/sudo"; do
   out="$(BAD_PATH="$part" gcr --system 2>&1)"; rc=$?
   expect_rc "gc：拒绝用户拥有的路径 $part" 1 "$rc"
   expect_eq 'gc：校验先于清理' "$(cat "$GCLOG_FILE")" ''

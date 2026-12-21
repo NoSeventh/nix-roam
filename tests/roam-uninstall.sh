@@ -18,7 +18,7 @@ prefix="$store/01234567890123456789012345678901-home-manager"
 gen="$prefix-generation"
 pkg="$prefix-path"
 tree="$prefix-files"
-mkdir -p "$HOME/.config/test" "$HOME/.config/fish" "$work/repo" "$pkg/bin" "$gen" "$tree/.config/test" \
+mkdir -p "$HOME/.config/test" "$HOME/.config/fish" "$pkg/bin" "$gen" "$tree/.config/test" \
   "$profiles/other" "${current%/*}" "$work/tools"
 fixture_init_repo "$repo" "$work/repo" --stub-flake --current-user --home "$HOME"
 cd "$work/repo"

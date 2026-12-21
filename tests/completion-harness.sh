@@ -154,44 +154,57 @@ expect_eq '未知子命令：空补全' "$got" ''
 
 # --- 帮助入口无副作用 & 一级命令四处一致性 ---
 # shellcheck source=/dev/null
-source "$REPO/tests/fixture-helpers.sh"
+source "$REPO/tests/fixture-helpers.sh" || exit 1
+# shellcheck source=/dev/null
+source "$REPO/tests/file-audit.sh" || exit 1
 help_work="$(mktemp -d)" || exit 1
 trap 'rm -rf "$help_work"' EXIT
-mkdir -p "$help_work/home" "$help_work/cwd" "$help_work/tools"
+unset ROAM_LIB_DIR
+export HOME="$help_work/home" XDG_STATE_HOME="$help_work/home/state"
+mkdir -p "$HOME/cwd" "$help_work/tools" || exit 1
 fixture_stub_forbidden "$help_work/tools" "$help_work/forbidden" 91 \
-  nix home-manager git sudo ssh sshfs nh curl mountpoint findmnt
+  nix nix-env nix-collect-garbage home-manager git sudo ssh sshfs nh curl mountpoint findmnt || exit 1
+audit_begin "$help_work" || exit 1
 run_help() {
   (
-    cd "$help_work/cwd" || exit 1
-    HOME="$help_work/home" XDG_STATE_HOME="$help_work/state" PATH="$help_work/tools:$PATH" \
-      bash "$REPO/packages/roam.sh" "$@"
+    cd "$HOME/cwd" || exit 1
+    PATH="$help_work/tools:$PATH" bash "$REPO/packages/roam.sh" "$@" </dev/null
   )
 }
-help_out="$(run_help --help 2>&1)"
+run_help --help >"$help_work/help" 2>"$help_work/stderr"
 help_rc=$?
 expect_eq '帮助：--help rc=0' "$help_rc" 0
+audit_end --help || exit 1
 for variant in '' help -h; do
   if [ -n "$variant" ]; then
-    v_out="$(run_help "$variant" 2>&1)"
+    run_help "$variant" > "$help_work/out" 2>>"$help_work/stderr"
   else
-    v_out="$(run_help 2>&1)"
+    run_help > "$help_work/out" 2>>"$help_work/stderr"
   fi
   v_rc=$?
   expect_eq "帮助：${variant:-无参数} rc=0" "$v_rc" 0
-  expect_eq "帮助：${variant:-无参数} 输出与 --help 一致" "$v_out" "$help_out"
+  audit_end "${variant:-no-args}" || exit 1
+  if cmp "$help_work/out" "$help_work/help"; then
+    ok "帮助：${variant:-无参数} 输出与 --help 一致"
+  else
+    bad "帮助：${variant:-无参数} 输出与 --help 不一致"
+  fi
 done
-expect_eq '帮助：不创建状态目录与日志' "$(test ! -e "$help_work/state" && echo clean || echo dirty)" clean
+expect_eq '帮助：stderr 为空' "$(test ! -s "$help_work/stderr" && echo clean || echo dirty)" clean
+expect_eq '帮助：不创建状态目录与日志' "$(test ! -e "$XDG_STATE_HOME" && echo clean || echo dirty)" clean
 expect_eq '帮助：不调用外部维护命令' "$(test ! -e "$help_work/forbidden" && echo clean || echo dirty)" clean
 
-unk_out="$(run_help __unknown_cmd__ 2>&1)"
+unk_out="$(run_help __unknown_cmd__ 2>&1 >"$help_work/out")"
 unk_rc=$?
 expect_eq '未知命令：非零退出 rc=1' "$unk_rc" 1
+expect_eq '未知命令：stdout 为空' "$(test ! -s "$help_work/out" && echo clean || echo dirty)" clean
 case "$unk_out" in
   *'用法：roam'*) ok '未知命令：stderr 输出用法提示' ;;
   *) bad "未知命令：stderr 输出用法提示：[$unk_out] 不含 [用法：roam]" ;;
 esac
-expect_eq '未知命令：不创建状态目录' "$(test ! -e "$help_work/state" && echo clean || echo dirty)" clean
+expect_eq '未知命令：不创建状态目录' "$(test ! -e "$XDG_STATE_HOME" && echo clean || echo dirty)" clean
 expect_eq '未知命令：不调用外部维护命令' "$(test ! -e "$help_work/forbidden" && echo clean || echo dirty)" clean
+audit_end unknown || exit 1
 
 dispatched="$(awk '
   /case "\$cmd" in/ { in_case=1; next }
@@ -208,7 +221,7 @@ dispatched="$(awk '
   }
 ' "$REPO/packages/roam.sh" | LC_ALL=C sort -u)"
 expect_eq '一致性：分发的一级命令为 17 个' "$(printf '%s\n' "$dispatched" | wc -l | tr -d ' ')" 17
-help_cmds="$(printf '%s\n' "$help_out" | awk '/^  [a-z][a-z0-9-]*/ { if ($1 != "help") print $1 }' | LC_ALL=C sort -u)"
+help_cmds="$(awk '/^  [a-z][a-z0-9-]*/ { if ($1 != "help") print $1 }' "$help_work/help" | LC_ALL=C sort -u)"
 expect_eq '一致性：help 输出覆盖全部一级命令' "$help_cmds" "$dispatched"
 comp_raw="$(compline roam '' | joined)"
 comp_cmds="$(compline roam '' | awk '$1 != "help" && $1 != "-h" && $1 != "--help"' | LC_ALL=C sort -u)"

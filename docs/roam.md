@@ -4,7 +4,9 @@
 
 [core.sh](../packages/roam/core.sh) 统一校验架构、目标和日志路径。[switch.sh](../packages/roam/switch.sh) 负责登录用户检查与切换。[diagnostics.sh](../packages/roam/diagnostics.sh) 提供 `info`、`status`、`doctor`，其中 `status` 和常规体检分别读取一次世代列表，再用[同一套比较逻辑](../packages/roam/generations.sh)核对当前配置。
 
-在仓库根运行 `bash tests/roam-functions.sh` 可执行全部 roam 命令测试。各组也能独立运行，例如 `bash tests/roam-modules.sh` 和 `bash tests/roam-generations.sh`。按分组选择、查看耗时及其与完整回归的关系见[如何验证](host-safety.md#如何验证)。
+`roam --help` 按使用场景列出命令，并标明哪些操作可在仓库外执行。仅对帮助末尾列出的子命令使用 `--help`。例如 `roam switch --help` 会进入切换流程并把参数传给 nh。
+
+在仓库根运行 `bash tests/roam-functions.sh` 可执行原有的 15 组命令测试。完整回归（含帮助、补全和宿主安全）用 `bash tests/run-all.sh`。各组也能独立运行，例如 `bash tests/roam-modules.sh` 和 `bash tests/roam-generations.sh`。按分组选择、查看耗时及其与完整回归的关系见[如何验证](host-safety.md#如何验证)。
 
 ## 切换与验证
 

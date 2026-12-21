@@ -19,24 +19,30 @@ mkdir "$empty"
   export HOME TMPDIR XDG_STATE_HOME
   cd "$empty"
   umask 027
-  set +e
+  # Reject even silent commands during source. Function definitions do not
+  # trigger DEBUG. Keep errexit on for every independent assertion below.
+  set -T
+  trap 'if [ "${BASH_SOURCE[0]}" = "$helper" ]; then echo "unexpected command during source" >&2; exit 1; fi' DEBUG
   trap 'echo sentinel' EXIT
   before_opts="$-"
   before_shopt="$(shopt -p)"
   before_umask="$(umask)"
-  before_trap="$(trap -p)"
+  trap -p > "$work/traps-before"
   before_cwd="$PWD"
   before_env="$HOME|$PATH|$TMPDIR|$XDG_STATE_HOME"
   # shellcheck source=/dev/null
   source "$helper" >"$work/source-out" 2>&1
   [ ! -s "$work/source-out" ]
   [ -z "$(ls -A "$empty")" ]
-  [ ! -e "$HOME" ] && [ ! -e "$TMPDIR" ] && [ ! -e "$XDG_STATE_HOME" ]
+  [ ! -e "$HOME" ]
+  [ ! -e "$TMPDIR" ]
+  [ ! -e "$XDG_STATE_HOME" ]
   [ "$PWD" = "$before_cwd" ]
   [ "$-" = "$before_opts" ]
   [ "$(shopt -p)" = "$before_shopt" ]
   [ "$(umask)" = "$before_umask" ]
-  [ "$(trap -p)" = "$before_trap" ]
+  trap -p > "$work/traps-after"
+  cmp "$work/traps-before" "$work/traps-after"
   [ "$HOME|$PATH|$TMPDIR|$XDG_STATE_HOME" = "$before_env" ]
   trap - EXIT
 )
@@ -66,7 +72,8 @@ marker="$special/forbidden mark"
 fixture_stub_forbidden "$special" "$marker" 88 fake-cmd
 rc=0
 "$special/fake-cmd" || rc=$?
-[ "$rc" -eq 88 ] && [ -e "$marker" ]
+[ "$rc" -eq 88 ]
+[ -e "$marker" ]
 ok
 
 # Command library copy stays isolated from production and escapes special paths.
@@ -106,19 +113,32 @@ if fixture_init_repo "$fake_repo" "$fake_repo" 2>/dev/null; then exit 1; fi
 if fixture_copy_roam_lib "$fake_repo" "$work/nl" --mountinfo $'a\nb' 2>/dev/null; then exit 1; fi
 ok
 
+# An old directory may already contain links back to the source.
+mkdir "$work/old"
+echo untouched > "$work/sentinel"
+for file in sample.sh flake.nix tool; do ln -s "$work/sentinel" "$work/old/$file"; done
+if fixture_copy_roam_lib "$fake_repo" "$work/old" --non-root 2>/dev/null; then exit 1; fi
+if fixture_init_repo "$fake_repo" "$work/old" --stub-flake 2>/dev/null; then exit 1; fi
+if fixture_stub "$work/old/tool" </dev/null; then exit 1; fi
+[ "$(cat "$work/sentinel")" = untouched ]
+[ ! -x "$work/sentinel" ]
+ok
+
 # Repo initialization preserves source, keeps copies writable, and supports options.
 chmod 444 "$fake_repo/flake.lock" "$fake_repo/packages/roam/sample.sh"
 fixture_copy_roam_lib "$fake_repo" "$work/lib-plain"
 [ -w "$work/lib-plain/sample.sh" ]
 dest_repo="$work/dest repo"
 fixture_init_repo "$fake_repo" "$dest_repo" --stub-flake --with-modules --current-user --home "$special"
-[ -f "$dest_repo/flake.nix" ] && [ -f "$dest_repo/modules/registry.json" ]
+[ -f "$dest_repo/flake.nix" ]
+[ -f "$dest_repo/modules/registry.json" ]
 [ "$(jq -r .username "$dest_repo/meta.json")" = "$(id -un)" ]
 [ "$(jq -r .homeDirectory "$dest_repo/meta.json")" = "$special" ]
 [ "$(jq -r .username "$fake_repo/meta.json")" = orig ]
 dest_ro="$work/dest-readonly"
 fixture_init_repo "$fake_repo" "$dest_ro"
-[ -w "$dest_ro/flake.lock" ] && [ -w "$dest_ro/meta.json" ]
+[ -w "$dest_ro/flake.lock" ]
+[ -w "$dest_ro/meta.json" ]
 chmod 644 "$fake_repo/flake.lock" "$fake_repo/packages/roam/sample.sh"
 ok
 
@@ -134,6 +154,12 @@ if fixture_assert_report "$work/report" 1 0 'ok message' 2>/dev/null; then exit 
 if fixture_assert_report "$work/report" 0 0 'absent' 2>/dev/null; then exit 1; fi
 if fixture_assert_report "$work/report" 0 0 'ok message' 'ok' 2>/dev/null; then exit 1; fi
 if fixture_assert_report "$work/report" 0 0 'ok message' '' "$marker" 2>/dev/null; then exit 1; fi
+ok
+(
+  # shellcheck disable=SC2329  # Called by fixture_assert_report.
+  grep() { if [ "$3" = secret ]; then return 2; fi; command grep "$@"; }
+  if fixture_assert_report "$work/report" 0 0 'ok message' 'secret'; then exit 1; fi
+)
 ok
 
 echo "fixture-helpers-test: $count passed, 0 failed"

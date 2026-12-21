@@ -12,15 +12,6 @@ fixture_host_target() {
   printf '%s\n' "$host"
 }
 
-# Resolve an existing directory path without changing the caller's cwd or CDPATH.
-fixture_realpath_dir() {
-  [ -n "${1:-}" ] && [ -d "$1" ] || return 1
-  (
-    unset CDPATH
-    cd -- "$1" && pwd -P
-  )
-}
-
 # Escape a single-line replacement string for sed commands using '|' delimiter.
 fixture_escape_sed() {
   case "${1:-}" in
@@ -62,10 +53,6 @@ fixture_copy_roam_lib() {
         ;;
     esac
   done
-  if [ -d "$dest" ] && [ "$(fixture_realpath_dir "$dest")" = "$(fixture_realpath_dir "$src_lib")" ]; then
-    printf 'fixture_copy_roam_lib: refusing to overwrite source library\n' >&2
-    return 1
-  fi
   sed_args=()
   if [ -n "$mountinfo" ]; then
     esc="$(fixture_escape_sed "$mountinfo")" || return 1
@@ -84,7 +71,9 @@ fixture_copy_roam_lib() {
     # shellcheck disable=SC2016  # Replace the literal EUID check in the test copy.
     sed_args+=(-e 's/"$EUID" != 0/1 != 0/')
   fi
-  mkdir -p -- "$dest" || return 1
+  # Always create a fresh child of the caller's private work directory.
+  # Reusing a directory could redirect a write through an existing file link.
+  mkdir -- "$dest" || return 1
   for file in "$src_lib"/*.sh; do
     [ -f "$file" ] || continue
     if [ "${#sed_args[@]}" -gt 0 ]; then
@@ -126,11 +115,7 @@ fixture_init_repo() {
         ;;
     esac
   done
-  if [ -d "$dest" ] && [ "$(fixture_realpath_dir "$dest")" = "$(fixture_realpath_dir "$src")" ]; then
-    printf 'fixture_init_repo: refusing to overwrite source repository\n' >&2
-    return 1
-  fi
-  mkdir -p -- "$dest" || return 1
+  mkdir -- "$dest" || return 1
   if [ "$stub_flake" -eq 1 ]; then
     : > "$dest/flake.nix" || return 1
     : > "$dest/flake.lock" || return 1
@@ -139,21 +124,19 @@ fixture_init_repo() {
     cat -- "$src/flake.lock" > "$dest/flake.lock" || return 1
   fi
   if [ "$with_modules" -eq 1 ]; then
-    mkdir -p -- "$dest/modules" || return 1
+    mkdir -- "$dest/modules" || return 1
     cat -- "$src/modules/registry.json" > "$dest/modules/registry.json" || return 1
   fi
-  if [ "$current_user" -eq 1 ] && [ -n "$home_dir" ]; then
-    user="$(id -un)" || return 1
-    jq --arg user "$user" --arg home "$home_dir" \
-      '.username=$user | .homeDirectory=$home' "$src/meta.json" > "$dest/meta.json" || return 1
-  elif [ "$current_user" -eq 1 ]; then
-    user="$(id -un)" || return 1
-    jq --arg user "$user" '.username=$user' "$src/meta.json" > "$dest/meta.json" || return 1
-  elif [ -n "$home_dir" ]; then
-    jq --arg home "$home_dir" '.homeDirectory=$home' "$src/meta.json" > "$dest/meta.json" || return 1
-  else
-    cat -- "$src/meta.json" > "$dest/meta.json" || return 1
+  if [ "$current_user" -eq 0 ] && [ -z "$home_dir" ]; then
+    cat -- "$src/meta.json" > "$dest/meta.json"
+    return
   fi
+  user=''
+  if [ "$current_user" -eq 1 ]; then user="$(id -un)" || return 1; fi
+  jq --arg user "$user" --arg home "$home_dir" '
+    (if $user != "" then .username=$user else . end) |
+    (if $home != "" then .homeDirectory=$home else . end)
+  ' "$src/meta.json" > "$dest/meta.json"
 }
 
 # Write an executable stub script using $BASH as its shebang from stdin.
@@ -164,6 +147,7 @@ fixture_stub() {
     printf 'fixture_stub: target path is required\n' >&2
     return 1
   }
+  [ ! -e "$target" ] && [ ! -L "$target" ] || return 1
   {
     printf '#!%s\n' "$BASH"
     cat
@@ -206,9 +190,13 @@ fixture_assert_report() {
     printf 'fixture: forbidden marker exists: %s\n' "$forbidden" >&2
     return 1
   fi
-  if [ -n "$canary" ] && grep -qF -- "$canary" "$report"; then
-    printf 'fixture: private fixture disclosed in %s\n' "$report" >&2
-    return 1
+  if [ -n "$canary" ]; then
+    if grep -qF -- "$canary" "$report"; then
+      printf 'fixture: private fixture disclosed in %s\n' "$report" >&2
+      return 1
+    else
+      [ "$?" -eq 1 ] || return 1
+    fi
   fi
   if [ "$actual_rc" != "$expected_rc" ] || ! grep -qF -- "$msg" "$report"; then
     cat -- "$report" >&2

@@ -11,7 +11,7 @@ trap 'echo "roam-snapshots: failed at line $LINENO" >&2' ERR
 umask 077
 export HOME="$work/home" TZ=UTC0 LC_ALL=C ROAM_LIB_DIR="$work/lib"
 cd "$work"
-mkdir tools "$HOME" "$ROAM_LIB_DIR"
+mkdir tools "$HOME"
 # Exercise the non-root path in root-only build sandboxes.
 fixture_copy_roam_lib "$repo" "$ROAM_LIB_DIR" --non-root
 # A fixed clock also tests the strict cutoff at exactly 90 days.

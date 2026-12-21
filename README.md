@@ -73,6 +73,8 @@ roam switch
 
 ## 日常维护
 
+在任意目录运行 `roam --help` 查看命令分组和可在仓库外使用的操作。在检出根运行 `bash packages/roam.sh --help` 查看当前源码的帮助。
+
 | 任务 | 在仓库根执行 |
 |---|---|
 | 取得仓库更新 | `git pull --ff-only` |
@@ -100,7 +102,7 @@ roam switch
 
 同一用户、同一状态目录下的写入操作互斥。遇到锁冲突先等待原命令结束，再重新预览。中断时请核对[写入锁与故障恢复](docs/host-safety.md#写入锁与故障恢复)。
 
-`roam update` 会改动 `flake.lock`，请检查差异、验证后单独提交。`roam gc` 默认使用 14 天的保留期限，删除的世代无法直接回滚。单用户 Nix 只用普通清理，`--system` 仅供管理员维护的多用户安装使用。列出和校验备份、`native`、`doctor --path`、`doctor --safety`、`info`、`rollback`、`gc`、`prune` 和 `mnt` 可在仓库外使用。详见 [roam 命令手册](docs/roam.md)。
+`roam update` 会改动 `flake.lock`，请检查差异、验证后单独提交。`roam gc` 默认使用 14 天的保留期限，删除的世代无法直接回滚。单用户 Nix 只用普通清理，`--system` 仅供管理员维护的多用户安装使用。详见 [roam 命令手册](docs/roam.md)。
 
 ## 维护与验证
 
