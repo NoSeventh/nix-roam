@@ -68,6 +68,10 @@ id="$(cut -f1 "$work/report")"
 readonly_case backup --verify
 readonly_case prune --snapshots --list
 readonly_case prune --snapshots --dry-run
+readonly_case prune --transactions --list
+readonly_case prune --transactions --dry-run
+readonly_case prune --migrations --list
+readonly_case prune --migrations --dry-run
 readonly_case prune --list
 readonly_case doctor --safety
 readonly_case restore --list

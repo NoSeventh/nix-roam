@@ -19,13 +19,13 @@ nh home switch --diff always --configuration x86_64-linux path:./.
 - `roam check` 默认求值本机输出。`roam check x86_64-linux aarch64-linux` 并行求值、按输入顺序报告，全部完成后返回汇总状态。`--build` 串行执行 `nix build --no-link`，跨架构构建需要对应的构建环境。
 - `roam status` 将检出求值所得的激活路径与 `home-manager generations` 的当前及历史路径比较。检出匹配历史世代时，可能做过回滚或回退过代码。若 Home Manager 已登记新世代，但 `$XDG_STATE_HOME/home-manager/gcroots/current-home`（默认在 `~/.local/state` 下） 仍指向上一代，会报告激活记录不一致。此时 `doctor` 返回失败，请核对上次切换日志，按需完成[旧版迁移](bootstrap.md#旧版-linux-迁移)再切换。
 - `roam doctor` 额外检查[命令来源](portability.md#命令由谁提供)、用户名、磁盘空间、世代数量和镜像响应。找不到必需命令会失败，用户或项目覆盖命令只提醒。检查失败时返回非零。
-- [`roam doctor --safety`](host-safety.md#只读安全诊断) 可在仓库外检查本机安装、备份、事务、日志和 token 权限、激活登记、托管链接、加载段及挂载表。只读、离线、无日志，不执行 Nix。提醒返回 0，出现失败项返回 1。与 `--offline`、`--path` 分开使用。
+- [`roam doctor --safety`](host-safety.md#只读安全诊断) 可在仓库外检查本机安装、备份、事务、日志和 token 权限、激活登记、托管链接、加载段及挂载表，并按默认策略统计四类历史清理候选。只读、离线、无日志，不执行 Nix。提醒返回 0，出现失败项返回 1。与 `--offline`、`--path` 分开使用。
 - `roam doctor --offline` 跳过镜像探测，漂移比较使用 `nix eval --offline`。本机需已有锁定的 flake 输入，否则求值可能失败。
 - `roam flake --all` 在本地读锁文件。`roam update` 调用 `nix flake update` 并显示差异。可点名多个输入，交互回车、非交互 EOF 和 `--all` 都会选择全部输入。更新后单独验证、提交和切换。
 
 默认日志目录为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`，切换、常规体检（含 `--offline`）、回滚和挂载启停会记录日志。已挂载时重复启动会静默返回。新运行日志默认 `0600`，文件名包含时间和随机后缀。详见[宿主文件保护](host-safety.md)。
 
-切换、回滚、依赖更新、实际 GC、日志或快照删除和挂载启动都受[共享写入锁](host-safety.md#写入锁与故障恢复)保护。切换、回滚和挂载操作中，如果底层命令成功但日志管道失败，`roam` 提示原命令退出码并返回 74。先核对世代或挂载状态，再决定是否需要重试。命令自身出错时保留原退出码。
+切换、回滚、依赖更新、实际 GC、`prune` 实际删除和挂载启动都受[共享写入锁](host-safety.md#写入锁与故障恢复)保护。切换、回滚和挂载操作中，如果底层命令成功但日志管道失败，`roam` 提示原命令退出码并返回 74。先核对世代或挂载状态，再决定是否需要重试。命令自身出错时保留原退出码。
 
 ## 配置备份
 
@@ -78,9 +78,11 @@ roam size --top
 | `roam prune` 或 `roam prune --dry-run` | 列出候选日志的文件名、分类统计和预计释放空间。只读，不创建状态目录或日志 |
 | `roam prune --logs --older-than 60d --keep 10 --dry-run` | 预览每类至少保留最新 10 份、只考虑超过 60 天的日志 |
 | [`roam prune --snapshots --list`](backup.md#快照保留与清理) | 校验快照和引用，逐份显示用途和保留原因。用 `roam prune --snapshots --dry-run` 预览候选 |
+| `roam prune --transactions --list` | 分别列出已完成和已取消的恢复记录及保留原因。用 `--dry-run` 替换 `--list` 只看候选 |
+| `roam prune --migrations --dry-run` | 预览过期的模块迁移备份。用 `--list` 替换 `--dry-run` 查看每份的保留原因 |
 | `roam prune --logs` | 按默认策略列出计划，确认后永久删除候选日志。回车、否定回答或输入结束均取消 |
 
-**清理日志需显式指定 `--logs`，清理快照需单独指定 `--snapshots`。** 两类互斥。无参数仍只预览日志。 去掉示例中的 `--dry-run` 可按自定义策略执行。自动化可给实际清理加 `--yes` 跳过交互确认，仍会输出并复核计划。不可把 `--yes` 与统计或预览混用。没有定时任务，安装、切换、备份和 `roam gc` 都不会自动运行此命令。
+**每次清理只能显式指定一种类别。** 无参数仍只预览日志。除日志外，三类清理都需要 jq。去掉示例中的 `--dry-run` 可按自定义策略执行。自动化可给实际清理加 `--yes` 跳过交互确认，仍会输出并复核计划。不可把 `--yes` 与统计或预览混用。没有定时任务，安装、切换、备份和 `roam gc` 都不会自动运行此命令。
 
 | 日志类别 | 仅清理早于此期限的文件 | 每类至少保留 |
 |---|---:|---:|
@@ -90,6 +92,25 @@ roam size --top
 按**最后修改时间**计算，每天 24 小时。各类分别按时间从新到旧排序，同一时间按文件名倒序。先保留最新的指定份数，再从剩余文件中挑选严格超过期限的日志。恰好在分界时间或未来的文件保留。`--older-than Nd` 和 `--keep N` 可单独覆盖各类默认值，N 为 1 到 99999 的十进制整数。
 
 统计中的基线按有无计数，其他历史目录按直接子项计数，包含未完成记录。空间按已分配磁盘块估算，可能受共享文件、压缩或打开的文件影响。常规统计和日志清理均不读取清单与正文，备份完整性请另用 `roam backup --verify`。遇到锁冲突、未完成事务或日志变化，按[删除保护](host-safety.md#日志删除保护)核对后重新预览。
+
+### 恢复记录与迁移备份
+
+| 选项 | 分组与计时依据 | 默认保留 |
+|---|---|---|
+| `--transactions` | `restore-complete.*`、`restore-cancelled.*` 分开统计，按归档外层目录修改时间 | 每组 180 天且至少 5 份 |
+| `--migrations` | `backups/local.<架构>.json.<随机串>` 按 x86_64-linux 和 aarch64-linux 分开统计，按备份文件修改时间 | 每组 180 天且至少 3 份 |
+
+同样先保留每组最新的份数，再判断是否严格超期。两种清理均支持 `--older-than Nd` 和 `--keep N`。例如只读检查时可以运行以下命令。
+
+```bash
+roam doctor --safety
+roam prune --transactions --dry-run
+roam prune --migrations --older-than 365d --keep 5 --dry-run
+```
+
+核对后，单独运行 `roam prune --transactions` 或 `roam prune --migrations --older-than 365d --keep 5` 并确认。**恢复记录删除后会失去该次操作的历史和引用，快照本身仍在。** 若要腾出快照空间，再运行 `roam prune --snapshots --list` 核对剩余引用和保留原因。尚有其他引用的快照继续受保护。卸载记录、初始基线、当前选配、用户文件旁的备份和未完成的事务始终不在这两类候选内。
+
+`doctor --safety` 只报告按默认策略计算的候选数与合计空间。有候选仅提醒，发现清理暂存或无法核对时先看[保护与中断处理](host-safety.md#恢复记录与迁移备份删除保护)。所有清理都需要单独发起。
 
 ## 世代管理
 

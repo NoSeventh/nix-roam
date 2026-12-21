@@ -43,8 +43,12 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   Only explicit `--logs` may remove eligible top-level run logs. Keep
   [`--snapshots`](docs/backup.md#快照保留与清理) separate. Only prune expired,
   verified, unreferenced snapshots with a known purpose beyond the per-class
-  minimum. Protect baseline, adopted and legacy snapshots, all transaction
-  references including archives, migration backups, backend files and locks.
+  minimum. Protect baseline, adopted and legacy snapshots, all live references,
+  uninstall archives, backend files and locks. Only `--transactions` can expire
+  verified completed or cancelled restore journals. Preserve snapshots until
+  a separate explicit cleanup. Limit `--migrations` to old per-architecture
+  selection copies. Keep [history guards](docs/host-safety.md#恢复记录与迁移备份删除保护)
+  and read-only `doctor --safety` counts aligned with the same retention plans.
   Confirm, take the shared lock, compare the plan and recheck each file. Exercise
   deletion only in disposable state. Skip redundant SSHFS startup logs
   for existing mounts without touching the mount point.
@@ -145,7 +149,7 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   Keep tokens out of logs, backups and path flake inputs. Verify existing
   destinations before appending. Never chmod an existing mount point.
 - Use the lifecycle writer lock for profile changes, configuration writes,
-  updates, log or snapshot deletion, actual GC and SSHFS startup. Keep
+  updates, all prune deletions, actual GC and SSHFS startup. Keep
   previews, mount status and stop available. Never reclaim a stale lock automatically.
 - Keep logging under the state directory and preserve backup and symlink guards.
   Install a missing Home Manager CLI from the locked home configuration.

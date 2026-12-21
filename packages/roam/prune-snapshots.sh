@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Only --snapshots uses this inventory. Never consult a saved path to choose
+# Shared reference inventory for snapshots and restore records. Never consult a saved path to choose
 # an unlink target. Emit only verified IDs, digests and retention metadata.
 # shellcheck disable=SC2154,SC2016
 snapshot_entry() {
@@ -105,6 +105,7 @@ snapshot_catalog() {
           uninstall-*) snapshot_transaction "$dir/record" archive ;;
           *) snapshot_transaction "$dir/record" restore ;;
         esac ;;
+      prune-restore-*) life_error '恢复记录清理中断，请先核对 transactions/prune-restore-*，暂停清理快照和恢复记录' ;;
       prune-*)
         [[ "$name" =~ ^prune-[0-9]{8}-[0-9]{6}\.[a-zA-Z0-9]{8}$ ]] || life_error '清理暂存名称异常'
         life_private "$dir" 700

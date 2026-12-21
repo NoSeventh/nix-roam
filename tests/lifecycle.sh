@@ -206,6 +206,37 @@ jq -e '.modules==[] and .layout=="scenarios-v1"' "$file" >/dev/null
 test "$(readlink "$HOME/.bashrc")" = "$before"
 test "$(roam restore --list | wc -l)" = 3
 roam restore "$id" --yes
+# Seed an expired duplicate history in the isolated HOME. The retained
+# original must still pin both snapshots after the journal cleanup.
+tx="$state/transactions"
+expired=restore-complete.00000000
+cp -a "$tx"/restore-complete.*/ "$tx/$expired"
+mkdir -p "$state/backups"
+copy=local.x86_64-linux.json
+for n in 00000000 11111111; do
+  printf '{"host":"x86_64-linux","modules":["rust"]}\n' > "$state/backups/$copy.$n"
+  chmod 600 "$state/backups/$copy.$n"
+done
+touch -d '365 days ago' "$tx/$expired" "$state/backups/$copy.00000000"
+audit_begin /tmp
+roam prune --transactions --list --keep 1
+roam prune --migrations --dry-run --keep 1
+roam doctor --safety > /tmp/history-report
+audit_end history-preview
+assert_clean /tmp/history-report
+audit_begin /tmp
+roam prune --transactions --yes --keep 1
+audit_end prune-restore .local/state/nix-roam/transactions \
+  ".local/state/nix-roam/transactions/$expired" ".local/state/nix-roam/transactions/$expired/*"
+test ! -e "$tx/$expired"
+audit_begin /tmp
+roam prune --migrations --yes --keep 1
+audit_end prune-migrations ".local/state/nix-roam/backups/$copy.00000000"
+test ! -e "$state/backups/$copy.00000000"
+test -f "$state/backups/$copy.11111111"
+roam prune --snapshots --list >/tmp/kept-refs
+cmp /tmp/restore-refs /tmp/kept-refs
+roam backup --verify
 test "$(roam restore --list | wc -l)" = 3
 audit_begin /tmp
 roam switch

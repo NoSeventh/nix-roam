@@ -63,6 +63,7 @@ Nixvim 保留原有语言服务。编辑器可用的语言服务和终端中的�
 - `roam` 使用 `jq`，Nix 使用 `fromJSON`。注册表 [registry.json](../modules/registry.json) 的 v2 格式用 `name` 和 `desc` 描述模块，`group` 只控制列表展示。字段顺序和缩进不影响含义。
 - [selection.nix](../lib/selection.nix) 将名字映射为 `modules/<name>/home.nix`，每个文件是完整的 Home Manager 模块。配置中的 `roam.selectedModules` 只读。新增模块时同步登记和补测试。
 - 本机文件不随 Git 同步。迁移机器时单独备份选配。`path:./.` 会把检出目录复制进 Nix store，密钥和 token 请放在仓库外。
+- `roam module migrate` 生成的旧选配副本可用 [`roam prune --migrations --list`](roam.md#恢复记录与迁移备份) 核对。每个架构默认保留 180 天且至少 3 份。删除只影响状态目录中的过期副本，当前选配和已采集的快照内容不变。
 
 可直接核对默认值和本机选择。
 

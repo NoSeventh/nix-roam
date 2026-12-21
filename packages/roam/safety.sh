@@ -3,6 +3,47 @@
 # neither a checker diagnostic nor stripped rc bytes belong in this report.
 # shellcheck disable=SC2154,SC2016  # Shared variables and jq filters.
 safety_try() ( "$@" ) >/dev/null 2>&1
+# Reuse the default retention plans. Keep paths, IDs and checker output out
+# of the report, even when the history is incomplete or cannot be parsed.
+safety_prune_counts() (
+  # shellcheck disable=SC2034  # Dynamic scope for the shared prune planners.
+  local now pattern days='' keep='' logs journals migrations
+  export LC_ALL=C
+  prune_mount_guard
+  cd -P -- "$life_root" || exit 1
+  [ -r . ] && [ . -ef "$life_root" ] || exit 1
+  prune_context
+  logs="$(prune_plan | awk '$1=="delete"{n++; b+=$8*512} END{printf "%d %.0f",n,b}')" || exit 1
+  journals="$(history_plan transactions)" || journals=null
+  migrations="$(history_plan migrations)" || migrations=null
+  printf '%s\n%s\n' "$journals" "$migrations" | jq -ser --arg log "$logs" '
+    def candidates: if .==null then "-" else [.rows[]|select(.reason=="清理")]|length end;
+    ($log|split(" ")|map(tonumber)) as $l |
+    [$l[0], (.[0].snapshots|candidates), (.[0]|candidates), (.[1]|candidates),
+     ($l[1]+([.[0].snapshots, .[]]|map(.rows[]?|select(.reason=="清理")|.bytes)|add // 0))] | @tsv'
+)
+
+safety_history() {
+  local summary logs snaps journals migrations bytes dir
+  life_present "$life_root" || return 0
+  for dir in "$life_tx"/prune-*; do
+    life_present "$dir" || continue
+    warn '发现清理暂存，请先核对 transactions/prune-*，不要直接删除'
+    break
+  done
+  if ! command -v jq >/dev/null || ! summary="$(safety_prune_counts 2>/dev/null)"; then
+    warn '无法统计历史清理候选，请核对 jq、状态目录和挂载边界'
+    return
+  fi
+  read -r logs snaps journals migrations bytes <<< "$summary"
+  if [ "$journals" = - ]; then warn '快照或恢复记录无法统计，请核对 roam prune --transactions --list'; fi
+  if [ "$migrations" = - ]; then warn '迁移备份无法统计，请核对 roam prune --migrations --list'; fi
+  out "  默认清理候选（份） 日志 $logs  快照 $snaps  恢复记录 $journals  迁移备份 $migrations  预计释放 $bytes B"
+  if [[ "$logs$snaps$journals$migrations" = *[1-9]* ]]; then
+    warn '有过期历史数据，可用 roam prune 分别加 --logs、--snapshots、--transactions 或 --migrations 及 --dry-run 预览'
+  fi
+}
+
 
 safety_logs() {
   local dir="$1" file mode shared=0 unsafe=0
@@ -249,6 +290,7 @@ doctor_safety() {
   if safety_try life_init "$life_host" read; then
     safety_transactions
     safety_backups
+    safety_history
   else
     fail '状态目录、备份目录或 installation.json 路径、属主或权限异常，跳过事务与备份校验'
   fi
