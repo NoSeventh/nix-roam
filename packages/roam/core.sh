@@ -3,7 +3,7 @@
 # shellcheck disable=SC2034
 usage() {
   cat <<'EOF'
-用法：roam <子命令> [参数]（本仓库统一 CLI；rollback、gc、mnt、native、info 无需仓库检出目录）
+用法：roam <子命令> [参数]（本仓库统一 CLI；rollback、gc、prune、mnt、native、info 无需仓库检出目录）
 
   switch [args...]   校验 meta.json 用户，以 nh home switch 切换并记录日志
   status             漂移检测：检出求值 vs 运行世代（一致/已回滚/漂移），附 git 提交
@@ -22,6 +22,8 @@ usage() {
                      y/N 确认、--yes 跳过、--list 只列；更深的回退用显式世代号）
   gc [选项]         清理旧世代与无引用路径（--older-than Nd / --all / --system /
                     --dry-run；默认只清理用户环境；无需检出目录）
+  prune [--list | --dry-run] [--logs] [--older-than Nd] [--keep N] [--yes]
+                     统计历史数据，默认只预览。仅 --logs 可删除运行日志（无需检出目录）
   size [--top]      对比已构建的默认和本机运行闭包，可列出最大的十个路径
   check [--build] [目标...]
                      验证目标：默认求值（nix eval --raw …drvPath，CI 第一层）；

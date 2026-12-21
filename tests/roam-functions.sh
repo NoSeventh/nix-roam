@@ -3,7 +3,7 @@
 set -u
 dir="$(cd "$(dirname "$0")" && pwd)"
 rc=0
-for group in core generations portability native backup restore uninstall safety inputs operations modules mnt; do
+for group in core generations portability native backup restore uninstall safety prune inputs operations modules mnt; do
   bash "$dir/roam-$group.sh" || rc=1
 done
 exit "$rc"

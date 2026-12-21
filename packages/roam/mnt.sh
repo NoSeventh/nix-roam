@@ -34,7 +34,6 @@ mnt_start() {
   local lock_file log_file pid attempt rc
   mnt_require findmnt
   mnt_require sshfs
-  mnt_is_mounted && return 0
   life_path "$mnt_mount_point"
   # shellcheck disable=SC2174  # Only the new mount point needs 0755.
   (umask 077; mkdir -p -m 0755 "$mnt_mount_point") || return
@@ -115,6 +114,9 @@ cmd_mnt() (
       # neither the writer lock nor the startup flock.
       life_init "$(standalone_target)" read
       life_lock
+      # An interactive Bash can call start on every launch. Do not open a log
+      # for an existing mount. Keep the second check under the startup flock.
+      if command -v findmnt >/dev/null && mnt_is_mounted; then return 0; fi
       run_logged mnt-start mnt_start ;;
     stop) run_logged mnt-stop mnt_stop ;;
     status) mnt_status ;;

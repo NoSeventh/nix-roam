@@ -33,9 +33,12 @@ expect_rc 'mnt: default status outside checkout' 0 "$rc"
 expect_eq 'mnt: status output without log wrapper' "$out" "mounted: $STUBBIN/mnt"
 out="$(export MNT_MOUNTED=1; mntr start)"; rc=$?
 expect_rc 'mnt: start dispatch' 0 "$rc"
+expect_eq "mnt: mounted start is silent" "$out" ""
+if compgen -G "$STUBBIN/state-root/nix-roam/mnt-start-*.log" >/dev/null; then bad "mnt: redundant log"; else ok "mnt: no log for existing mount"; fi
 if [[ "$(cat "$STUBBIN/mnt.log")" != *sshfs:* ]]; then ok 'mnt: start avoids duplicate mount'; else bad 'mnt: duplicate SSHFS'; fi
 out="$(export MNT_MOUNTED=0; mntr start)"; rc=$?
 expect_rc 'mnt: WSL direct start' 0 "$rc"
+expect_sub "mnt: actual startup logs" "$out" "mnt-start-"
 expect_sub 'mnt: direct sshfs invocation' "$(cat "$STUBBIN/mnt.log")" 'sshfs:'
 expect_sub 'mnt: direct SSHFS never prompts for credentials' "$(cat "$STUBBIN/mnt.log")" 'BatchMode=yes,StrictHostKeyChecking=yes'
 expect_sub 'mnt: mount check excludes autofs without resolving the path' "$(cat "$STUBBIN/mnt.log")" '--nocanonicalize --mountpoint'
@@ -43,6 +46,7 @@ expect_sub 'mnt: require an SSHFS filesystem' "$(cat "$STUBBIN/mnt.log")" '--typ
 rm -f "$STUBBIN/mnt-ready"
 out="$(export MNT_MOUNTED=0 MNT_SSHFS_RC=7; mntr start 2>&1)"; rc=$?
 expect_rc 'mnt: SSHFS authentication failure is not reported as success' 7 "$rc"
+expect_sub "mnt: failed startup logs" "$out" "mnt-start-"
 expect_sub 'mnt: failed SSHFS points to backend log' "$out" 'mnt.log'
 out="$(export MNT_MOUNTED=0; mntr status)"; rc=$?
 expect_rc 'mnt: missing SSHFS returns failure' 1 "$rc"

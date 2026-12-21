@@ -104,6 +104,9 @@ blocked bash "$cli" switch
 blocked env NIX_INSTALL_MODE=single bash bootstrap/bootstrap.sh
 blocked bash "$cli" gc --all
 blocked bash "$cli" mnt start
+touch -d "120 days ago" "$XDG_STATE_HOME"/nix-roam/doctor-20250101-00000{1,2}.log
+blocked bash "$cli" prune --logs --keep 1 --yes
+bash "$cli" prune --dry-run --keep 1 >/dev/null
 blocked bash "$cli" update --all
 bash "$cli" gc --dry-run >/dev/null
 bash "$cli" backup --dry-run >/dev/null

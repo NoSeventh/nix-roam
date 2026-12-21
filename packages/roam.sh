@@ -30,6 +30,8 @@ source "$roam_lib_dir/rollback.sh"
 # shellcheck source=/dev/null
 source "$roam_lib_dir/gc.sh"
 # shellcheck source=/dev/null
+source "$roam_lib_dir/prune.sh"
+# shellcheck source=/dev/null
 source "$roam_lib_dir/modules.sh"
 # shellcheck source=/dev/null
 source "$roam_lib_dir/mnt.sh"
@@ -55,6 +57,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     doctor) cmd_doctor "$@" ;;
     rollback) cmd_rollback "$@" ;;
     gc) cmd_gc "$@" ;;
+    prune) cmd_prune "$@" ;;
     check) cmd_check "$@" ;;
     update) cmd_update "$@" ;;
     flake) cmd_flake "$@" ;;

@@ -43,7 +43,7 @@ cd "$REPO" || exit 9
 
 # --- 一级 ---
 got="$(compline roam '' | joined)"
-expect_eq '一级：十六子命令 + help' "$got" 'switch status doctor backup restore uninstall rollback gc size check update flake module mnt native info help -h --help'
+expect_eq '一级：十七子命令 + help' "$got" 'switch status doctor backup restore uninstall rollback gc prune size check update flake module mnt native info help -h --help'
 got="$(compline roam ch | joined)"
 expect_eq '前缀 ch → check' "$got" 'check'
 got="$(compline roam fl | joined)"
@@ -54,6 +54,10 @@ expect_eq '前缀 - → 帮助旗标' "$got" '-h --help'
 # --- check：旗标 + 两个目标 + 旗标后补目标 ---
 got="$(compline roam check '' | joined)"
 expect_eq 'check：旗标 + 两个目标' "$got" '--build x86_64-linux aarch64-linux'
+got="$(compline roam prune --l | joined)"
+expect_eq "prune 日志与统计" "$got" "--list --logs"
+got="$(compline roam prune --older-than "" | joined)"
+expect_eq "prune 保留时间" "$got" "30d 60d 90d"
 got="$(compline roam doctor --s | joined)"
 expect_eq "doctor 安全检查补全" "$got" "--safety"
 got="$(compline roam doctor --o | joined)"

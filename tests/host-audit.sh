@@ -49,6 +49,8 @@ readonly_case() {
 }
 readonly_case info
 readonly_case doctor --path bash
+readonly_case prune --list
+readonly_case prune --dry-run
 readonly_case doctor --safety
 readonly_case backup --dry-run
 readonly_case backup --list
@@ -64,6 +66,7 @@ count=$((count+1))
 cli backup --list
 id="$(cut -f1 "$work/report")"
 readonly_case backup --verify
+readonly_case prune --list
 readonly_case doctor --safety
 readonly_case restore --list
 unlink "$HOME/.bashrc"

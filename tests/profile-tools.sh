@@ -22,6 +22,8 @@ roam info
 ln -s "$1/home-path" "$HOME/.nix-profile"
 roam doctor --path bash ssh grep
 roam doctor --safety
+roam prune --list
+roam prune --logs --dry-run
 test ! -e "$XDG_STATE_HOME/nix-roam"
 NPM_CONFIG_PREFIX=project roam native bash -es <<'NATIVE'
   case "$PATH" in *"/nix/"*) exit 1 ;; esac

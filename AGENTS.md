@@ -28,7 +28,7 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   `home-manager switch --flake path:./.#x86_64-linux` (ARM `aarch64-linux`).
 - `roam` is the maintenance entry. Do not restore `hms` or `nrs` aliases.
   Keep the login-user guard before `nh home switch --diff always --configuration <system> path:./.`.
-  Commands touching the repository require its root. `rollback`, `gc`, `mnt`,
+  Commands touching the repository require its root. `rollback`, `gc`, `prune`, `mnt`,
   `info`, `native`, `doctor --path`, `doctor --safety`, `backup --list`, `backup --verify` and
   `restore --list` work outside it. Native commands use
   host bin/sbin directories and a fresh environment. Never execute inspected
@@ -39,6 +39,12 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
 - Update inputs with `nix flake update` or `roam update`. Review and commit
   `flake.lock` after validating affected targets. `nix-channel --update` leaves
   the lock unchanged.
+- Keep [prune](docs/roam.md#历史数据与日志清理) read-only by default.
+  Only explicit `--logs` may remove eligible top-level run logs. Confirm,
+  take the shared lock, compare the plan and recheck each file. Protect
+  snapshots, transactions, backups, backend files and locks. Exercise
+  deletion only in disposable state. Skip redundant SSHFS startup logs
+  for existing mounts without touching the mount point.
 - Manual `roam gc` defaults to 14 days. System/root cleanup requires explicit
   `--system` on a multi-user installation. Validate the daemon directory,
   store, host sudo and admin-owned GC path before either cleanup. Never
@@ -136,7 +142,7 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   Keep tokens out of logs, backups and path flake inputs. Verify existing
   destinations before appending. Never chmod an existing mount point.
 - Use the lifecycle writer lock for profile changes, configuration writes,
-  updates, actual GC and SSHFS startup. Keep previews, mount status and stop
+  updates, log deletion, actual GC and SSHFS startup. Keep previews, mount status and stop
   available. Never reclaim a stale lock automatically.
 - Keep logging under the state directory and preserve backup and symlink guards.
   Install a missing Home Manager CLI from the locked home configuration.

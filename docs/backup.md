@@ -46,7 +46,7 @@ bash packages/roam.sh backup --verify
 | `roam backup --verify` | 验证所有清单、文件和安装记录引用 | 任意目录 |
 | `roam backup --verify baseline` | 只验证基线，也可用列表中的快照编号 | 任意目录 |
 
-备份写入、引导、恢复、卸载、选配写入、切换、回滚、依赖更新、实际 GC 和 SSHFS 启动共用[写入锁](host-safety.md#写入锁与故障恢复)。直接调用 Home Manager、旧版工具或手工编辑不会遵守这把锁。请避开其他配置编辑、切换或清理操作，快照没有文件系统级的原子性。采集期间发现激活世代改变时会停止发布。
+备份写入、引导、恢复、卸载、选配写入、切换、回滚、依赖更新、实际 GC、日志删除和 SSHFS 启动共用[写入锁](host-safety.md#写入锁与故障恢复)。直接调用 Home Manager、旧版工具或手工编辑不会遵守这把锁。请避开其他配置编辑、切换或清理操作，快照没有文件系统级的原子性。采集期间发现激活世代改变时会停止发布。
 
 ## 从备份恢复配置
 
@@ -100,7 +100,7 @@ roam restore --resume
 
 ## 存放与检查
 
-默认目录为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`。备份必须位于检出和 Nix store 之外。新建私有目录权限为 0700，备份文件为 0600。已有日志、旧备份的权限不变。不要把整个目录提交到 Git 或复制到会由 `path:./.` 打包的仓库中。
+默认目录为 `${XDG_STATE_HOME:-$HOME/.local/state}/nix-roam`。备份必须位于检出和 Nix store 之外。新建私有目录权限为 0700，备份文件为 0600。已有日志、旧备份的权限不变。用 [`roam prune --list`](roam.md#历史数据与日志清理) 查看占用。当前清理命令只删除符合策略的运行日志，所有备份和事务都保留。不要把整个目录提交到 Git 或复制到会由 `path:./.` 打包的仓库中。
 
 ```text
 installation.json

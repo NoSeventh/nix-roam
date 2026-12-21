@@ -86,6 +86,7 @@ roam switch
 | [预览和备份本机配置](docs/backup.md) | `roam backup --dry-run`、`roam backup` |
 | [安全卸载，保留 Nix](docs/uninstall.md) | `roam uninstall --dry-run`、`roam uninstall` |
 | 查看和校验备份 | `roam backup --list`、`roam backup --verify` |
+| [统计历史数据、预览和清理日志](docs/roam.md#历史数据与日志清理) | `roam prune --list` 查看占用，`roam prune` 只读预览，`roam prune --logs` 确认后仅删除过期运行日志 |
 | 预览清理旧世代 | `roam gc --dry-run` |
 | 查阅依赖、更新指定输入 | `roam flake --all`、`roam update nixpkgs nixvim` |
 
@@ -95,7 +96,7 @@ roam switch
 
 同一用户、同一状态目录下的写入操作互斥。遇到锁冲突先等待原命令结束，再重新预览。中断时请核对[写入锁与故障恢复](docs/host-safety.md#写入锁与故障恢复)。
 
-`roam update` 会改动 `flake.lock`，请检查差异、验证后单独提交。`roam gc` 默认使用 14 天的保留期限，删除的世代无法直接回滚。单用户 Nix 只用普通清理，`--system` 仅供管理员维护的多用户安装使用。列出和校验备份、`native`、`doctor --path`、`doctor --safety`、`info`、`rollback`、`gc` 和 `mnt` 可在仓库外使用。详见 [roam 命令手册](docs/roam.md)。
+`roam update` 会改动 `flake.lock`，请检查差异、验证后单独提交。`roam gc` 默认使用 14 天的保留期限，删除的世代无法直接回滚。单用户 Nix 只用普通清理，`--system` 仅供管理员维护的多用户安装使用。列出和校验备份、`native`、`doctor --path`、`doctor --safety`、`info`、`rollback`、`gc`、`prune` 和 `mnt` 可在仓库外使用。详见 [roam 命令手册](docs/roam.md)。
 
 ## 维护与验证
 

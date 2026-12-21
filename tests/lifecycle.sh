@@ -160,6 +160,20 @@ printf '{"host":"%s","layout":"scenarios-v1","modules":[]}\n' "$arch" > "$file"
 echo '#recover' > "$HOME/.bash_login"
 roam backup --dry-run
 roam backup
+# Exercise the installed command in a disposable HOME. Keep the real baseline,
+# an independent snapshot, a current log and the SSHFS backend file unchanged.
+old=doctor-20250102-030405.log
+touch -d '120 days ago' "$state/$old" "$state/mnt.log"
+audit_begin /tmp
+roam prune --list
+roam prune --logs --keep 1 --dry-run
+audit_end prune-preview
+audit_begin /tmp
+roam prune --logs --keep 1 --yes
+audit_end prune ".local/state/nix-roam/$old"
+test ! -e "$state/$old"
+test -f "$state/mnt.log"
+roam backup --verify
 id="$(roam restore --list | awk '$2=="snapshot" {print $1}')"
 rm "$HOME/.bash_login"
 echo '{"modules":["rust"]}' > "$file"

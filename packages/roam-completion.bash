@@ -37,7 +37,7 @@ _roam()
 
     if [ -z "$sub" ]; then
         # 一级：子命令 + 帮助
-        list="switch status doctor backup restore uninstall rollback gc size check update flake module mnt native info help -h --help"
+        list="switch status doctor backup restore uninstall rollback gc prune size check update flake module mnt native info help -h --help"
     else
         case "$sub" in
             uninstall)
@@ -65,6 +65,13 @@ _roam()
                     list=""
                 fi
                 list="--list -y --yes $list"
+                ;;
+            prune)
+                case "$prev" in
+                    --older-than) list="30d 60d 90d" ;;
+                    --keep) list="3 5 10" ;;
+                    *) list="--list --dry-run --logs --older-than --keep --yes --help" ;;
+                esac
                 ;;
             gc)
                 if [ "$prev" = "--older-than" ]; then
