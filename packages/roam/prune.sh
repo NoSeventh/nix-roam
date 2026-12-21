@@ -38,12 +38,14 @@ prune_mount_guard() {
 # contribute to the protected totals without exposing their names or contents.
 # Fields: name mtime device:inode size ctime allocated-blocks mode.
 prune_records() {
+  local pattern='./(linux|switch|rollback|doctor|mnt-start|mnt-stop)-[0-9]{8}-[0-9]{6}(\.[a-zA-Z0-9]{8})?\.log'
   find "$1" -maxdepth "$2" -regextype posix-extended -name '*.log' \
     \( -regex "$pattern" -type f -uid "$EUID" -links 1 -readable -writable ! -perm /7022 \
        -printf '%f %T@ %D:%i %s %C@ %b %m\n' -o -printf '- 0 - 0 0 %b -\n' \)
 }
 
 prune_plan() {
+  local now="$1" days="$2" keep="$3"
   prune_records . 1 | sort -k2,2nr -k1,1r |
     TZ=UTC0 awk -v now="$now" -v days="$days" -v keep="$keep" '
       function valid_stamp(name, stamp, t) {
@@ -66,6 +68,7 @@ prune_plan() {
 }
 
 prune_report() {
+  local plan="$1" list="$2"
   printf '运行日志（按修改时间，每类分别保留）\n'
   awk -v list="$list" '
     $1 {
@@ -116,9 +119,10 @@ prune_lock() {
 }
 
 prune_apply() {
+  local plan="$1" now="$2" days="$3" keep="$4"
   local action kind row name current removed=0
   prune_lock
-  current="$(prune_plan)" || die '无法复核日志清单'
+  current="$(prune_plan "$now" "$days" "$keep")" || die '无法复核日志清单'
   [ "$current" = "$plan" ] || die '日志清单已变化，未删除，请重新预览'
   while read -r action kind row; do
     [ "$action" = delete ] || continue
@@ -133,13 +137,8 @@ prune_apply() {
   printf '已清理 %d 份运行日志\n' "$removed"
 }
 
-prune_context() {
-  pattern='./(linux|switch|rollback|doctor|mnt-start|mnt-stop)-[0-9]{8}-[0-9]{6}(\.[a-zA-Z0-9]{8})?\.log'
-  now="$(date +%s)" || die "无法读取时间"
-}
-
 cmd_prune() (
-  local mode='' dry=false yes=false list=false days='' keep='' now plan pattern answer
+  local mode='' dry=false yes=false list=false days='' keep='' now answer
   export LC_ALL=C
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -180,15 +179,16 @@ cmd_prune() (
   cd -P -- "$life_root" || die '无法进入状态目录'
   # Pin the directory for relative lookups, including deletion after confirmation.
   [ -r . ] && [ . -ef "$life_root" ] || die '无法核对状态目录'
-  prune_context
+  now="$(date +%s)" || die "无法读取时间"
   case "$mode" in
-    snapshots) prune_snapshots; return ;;
-    transactions|migrations) prune_history; return ;;
+    snapshots) prune_snapshots "$now" "$days" "$keep"; return ;;
+    transactions|migrations) prune_history "$mode" "$now" "$days" "$keep"; return ;;
   esac
+  local plan
   echo "引导和回滚各保留 ${days:-90} 天、至少 ${keep:-3} 份，其他类别各保留 ${days:-30} 天、至少 ${keep:-5} 份。"
-  plan="$(prune_plan)" || die '无法扫描运行日志'
+  plan="$(prune_plan "$now" "$days" "$keep")" || die '无法扫描运行日志'
   if [ "$list" = true ] && [ -z "$mode" ]; then prune_inventory; fi
-  prune_report
+  prune_report "$plan" "$list"
   if [ -z "$mode" ] || [ "$list" = true ] || [ "$dry" = true ]; then
     echo '只读预览，未删除文件'
     return
@@ -200,5 +200,5 @@ cmd_prune() (
     read -r answer || answer=''
     case "$answer" in y|Y|yes|YES) ;; *) echo '已取消'; return ;; esac
   fi
-  prune_apply
+  prune_apply "$plan" "$now" "$days" "$keep"
 )

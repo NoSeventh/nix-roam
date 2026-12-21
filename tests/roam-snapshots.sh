@@ -84,6 +84,29 @@ adopted=20240101-000007.00000007
 make_snapshot "$old" manual 91
 make_snapshot "$new" manual 1
 make_snapshot "$edge" manual 90
+# Transaction plans include the snapshot policy. An empty days argument
+# must retain the manual 90-day boundary even though journals use 180.
+check_snapshot_policy() {
+  local now=0 days=999 keep=999 mode=migrations plan=sentinel list=false rows
+  rows="$(history_plan transactions 1767225600 '' 1)"
+  jq -e --arg old "$old" --arg edge "$edge" '
+    (.snapshots.rows | map({key:.id, value:.reason}) | from_entries) |
+    .[$old]=="清理" and .[$edge]=="期限内"
+  ' <<< "$rows" >/dev/null
+  rows="$(snapshot_plan 1767225600 89 1)"
+  snapshot_report "$rows" true > "$work/snapshot-report"
+  grep -q '候选快照 2 份' "$work/snapshot-report"
+  grep -Fq "最低份数  $new" "$work/snapshot-report"
+  test "$now:$days:$keep:$mode:$plan:$list" = 0:999:999:migrations:sentinel:false
+}
+(
+  # shellcheck source=/dev/null
+  source "$cli"
+  life_init "$host" read
+  cd "$root"
+  check_snapshot_policy
+)
+count=$((count+1))
 make_snapshot "$source_id" manual 300
 make_snapshot "$safety" legacy 400
 make_snapshot "$legacy" legacy 500

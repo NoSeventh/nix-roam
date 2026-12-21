@@ -22,6 +22,7 @@ echo '1 0 1:0 / / rw - rootfs rootfs rw' > mountinfo
 export REAL_UNLINK
 REAL_UNLINK="$(command -v unlink)"
 fixture_stub tools/date <<'STUB'
+if [ "$*" = +%s ]; then echo tick >> "$HOME/../clock"; fi
 echo 1800000000
 STUB
 fixture_stub tools/unlink <<'STUB'
@@ -94,6 +95,24 @@ chmod 666 "$root/switch-20250101-000012.log"
 source "$repo/tests/file-audit.sh"
 export LC_ALL=C
 audit_begin "$work"
+# A caller's locals must not replace explicit inputs or receive the result.
+check_log_policy() {
+  local now=0 days=999 keep=999 pattern=never plan=sentinel list=true rows
+  rows="$(prune_plan 1800000000 30 1)"
+  test "$(grep -c '^delete ' <<< "$rows")" = 32
+  rows="$(prune_plan 1800000000 '' '')"
+  prune_report "$rows" false > "$work/log-report"
+  grep -q '候选日志 13 份' "$work/log-report"
+  grep -q '待清理 switch-20250101-000001.log' "$work/log-report"
+  test "$now:$days:$keep:$pattern:$plan:$list" = 0:999:999:never:sentinel:true
+}
+(
+  # shellcheck source=/dev/null
+  source "$cli"
+  cd "$root"
+  check_log_policy
+)
+count=$((count+1))
 run 0 '候选日志 13 份'
 run 0 'linux  共 6  保留 3  待清理 3' --list
 run 0 'snapshots  1 项' --list
@@ -106,7 +125,11 @@ run 0 '已取消' --logs </dev/null
 run 0 '已取消' --logs <<< no
 audit_end preview
 audit_begin "$work"
+# The locked rescan must use the preview clock even across confirmation.
+: > clock
 run 0 '已清理 13 份' --logs <<< y
+test "$(cat clock)" = tick
+count=$((count+1))
 allowed=()
 for kind in linux rollback switch; do
   for n in 1 2 3; do allowed+=("状态 dir/nix-roam/$kind-20250101-00000$n.log"); done

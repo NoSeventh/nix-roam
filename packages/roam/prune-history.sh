@@ -62,11 +62,11 @@ history_record() {
 }
 
 history_catalog() {
-  local item id
-  if [ "$1" = transactions ]; then
+  local mode="$1" now="$2" days="$3" keep="$4" item id
+  if [ "$mode" = transactions ]; then
     # Bind the plan to the complete set of verified references, including
     # installations archived by an earlier uninstall.
-    snapshot_plan || life_error '快照或引用校验失败'
+    snapshot_plan "$now" "$days" "$keep" || life_error '快照或引用校验失败'
     for item in transactions/restore-{complete,cancelled}.*; do
       life_present "$item" || continue
       id="${item##*/}"
@@ -88,9 +88,9 @@ history_catalog() {
 }
 
 history_plan() {
-  local minimum=5
-  if [ "$1" = migrations ]; then minimum=3; fi
-  history_catalog "$1" | jq -cse --argjson now "$now" --argjson days "${days:-180}" --argjson keep "${keep:-$minimum}" '
+  local mode="$1" now="$2" days="$3" keep="$4" minimum=5
+  if [ "$mode" = migrations ]; then minimum=3; fi
+  history_catalog "$mode" "$now" "$days" "$keep" | jq -cse --argjson now "$now" --argjson days "${days:-180}" --argjson keep "${keep:-$minimum}" '
     {snapshots:(map(select(has("refs")))[0]), rows:[
       map(select(has("id"))) | group_by(.group)[] | sort_by(.time,.id) | reverse |
       to_entries[] | .key as $index | .value |
@@ -100,7 +100,7 @@ history_plan() {
 }
 
 history_remove() (
-  local id="$1" expected="$2" dir stage item markers
+  local mode="$1" id="$2" expected="$3" dir stage item markers
   prune_mount_guard
   if [ "$mode" = migrations ]; then
     life_state_dir "$life_root/backups" read
@@ -132,8 +132,10 @@ history_remove() (
   rmdir "prune-$id/record" "prune-$id" || life_error '无法移除恢复记录暂存'
 )
 
+# Uses dry/list/yes flags from cmd_prune; mode, time and policy are passed explicitly.
 prune_history() {
-  local label minimum current targets row id answer removed=0
+  local mode="$1" now="$2" days="$3" keep="$4"
+  local label minimum plan current targets row id answer removed=0
   require_jq
   if [ "$mode" = transactions ]; then
     label=恢复记录
@@ -145,7 +147,7 @@ prune_history() {
     echo '仅清理按架构分组的模块迁移备份。保留当前选配和快照。'
   fi
   echo "每类保留 ${days:-180} 天、至少 ${keep:-$minimum} 份。"
-  plan="$(history_plan "$mode")" || die "$label 校验失败，未删除"
+  plan="$(history_plan "$mode" "$now" "$days" "$keep")" || die "$label 校验失败，未删除"
   jq -r --arg label "$label" --argjson list "$list" '
     (.rows[] | select($list or .reason=="清理") | "  \(.reason)  \(.id)  \(.bytes) B"),
     (.rows | map(select(.reason=="清理")) |
@@ -160,11 +162,11 @@ prune_history() {
     case "$answer" in y|Y|yes|YES) ;; *) echo '已取消'; return ;; esac
   fi
   prune_lock
-  current="$(history_plan "$mode")" || die "无法复核$label"
+  current="$(history_plan "$mode" "$now" "$days" "$keep")" || die "无法复核$label"
   [ "$current" = "$plan" ] || die "$label 或引用已变化，未删除，请重新预览"
   while IFS= read -r row; do
     id="$(jq -er .id <<< "$row")"
-    history_remove "$id" "$row"
+    history_remove "$mode" "$id" "$row"
     removed=$((removed+1))
   done <<< "$targets"
   printf '已清理 %d 份%s\n' "$removed" "$label"

@@ -6,16 +6,15 @@ safety_try() ( "$@" ) >/dev/null 2>&1
 # Reuse the default retention plans. Keep paths, IDs and checker output out
 # of the report, even when the history is incomplete or cannot be parsed.
 safety_prune_counts() (
-  # shellcheck disable=SC2034  # Dynamic scope for the shared prune planners.
-  local now pattern days='' keep='' logs journals migrations
+  local now logs journals migrations
   export LC_ALL=C
   prune_mount_guard
   cd -P -- "$life_root" || exit 1
   [ -r . ] && [ . -ef "$life_root" ] || exit 1
-  prune_context
-  logs="$(prune_plan | awk '$1=="delete"{n++; b+=$8*512} END{printf "%d %.0f",n,b}')" || exit 1
-  journals="$(history_plan transactions)" || journals=null
-  migrations="$(history_plan migrations)" || migrations=null
+  now="$(date +%s)" || die "无法读取时间"
+  logs="$(prune_plan "$now" '' '' | awk '$1=="delete"{n++; b+=$8*512} END{printf "%d %.0f",n,b}')" || exit 1
+  journals="$(history_plan transactions "$now" '' '')" || journals=null
+  migrations="$(history_plan migrations "$now" '' '')" || migrations=null
   printf '%s\n%s\n' "$journals" "$migrations" | jq -ser --arg log "$logs" '
     def candidates: if .==null then "-" else [.rows[]|select(.reason=="清理")]|length end;
     ($log|split(" ")|map(tonumber)) as $l |

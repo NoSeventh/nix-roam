@@ -120,6 +120,7 @@ snapshot_catalog() {
 }
 
 snapshot_plan() {
+  local now="$1" days="$2" keep="$3"
   # Check every edge by ID and digest before deciding what may expire.
   # References from old plans also protect v1 manifests without a purpose.
   snapshot_catalog | jq -cse --argjson now "$now" --argjson days "${days:-null}" --argjson keep "${keep:-null}" '
@@ -155,6 +156,7 @@ snapshot_plan() {
 }
 
 snapshot_report() {
+  local plan="$1" list="$2"
   jq -r --argjson list "$list" '
     "共 \(.rows|length) 份快照，受引用保护 \([.rows[]|select(.reason|startswith("引用"))]|length) 份",
     (.rows[] | select($list or .reason=="清理") | "  \(.reason)  \(.id)  \(.purpose)  \(.bytes) B"),
@@ -197,12 +199,14 @@ snapshot_remove() (
   rmdir "prune-$id" || life_error '无法移除清理暂存'
 )
 
+# Uses dry/list/yes flags from cmd_prune; time and policy are passed explicitly.
 prune_snapshots() {
-  local current targets row id answer removed=0
+  local now="$1" days="$2" keep="$3"
+  local plan current targets row id answer removed=0
   require_jq
   echo "快照保留天数/最低份数  手动 ${days:-90}/${keep:-10}  恢复前 ${days:-180}/${keep:-5}  卸载前 ${days:-365}/${keep:-3}"
-  plan="$(snapshot_plan)" || die '快照或引用校验失败，未删除'
-  snapshot_report
+  plan="$(snapshot_plan "$now" "$days" "$keep")" || die '快照或引用校验失败，未删除'
+  snapshot_report "$plan" "$list"
   if [ "$dry" = true ] || [ "$list" = true ]; then echo '只读预览，未删除文件'; return; fi
   targets="$(jq -c '.rows[] | select(.reason=="清理") | {id,kind,digest,inode,time,bytes,purpose}' <<< "$plan")"
   if [ -z "$targets" ]; then return 0; fi
@@ -213,7 +217,7 @@ prune_snapshots() {
     case "$answer" in y|Y|yes|YES) ;; *) echo '已取消'; return ;; esac
   fi
   prune_lock
-  current="$(snapshot_plan)" || die '无法复核快照和引用'
+  current="$(snapshot_plan "$now" "$days" "$keep")" || die '无法复核快照和引用'
   [ "$current" = "$plan" ] || die '快照或引用已变化，未删除，请重新预览'
   while IFS= read -r row; do
     id="$(jq -er .id <<< "$row")"
