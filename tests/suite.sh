@@ -42,28 +42,35 @@ PLAN
 
 # 清单中出现过的分组，按首次出现的顺序。
 suite_groups() {
-  local group script seen=''
+  local group script plan seen=''
+  plan="$(suite_plan)" || return 1
+  [ -n "$plan" ] || return 1
   while read -r group script; do
     case " $seen " in
       *" $group "*) ;;
-      *) seen="$seen $group"; printf '%s\n' "$group" ;;
+      *) seen="${seen:+$seen }$group" ;;
     esac
-  done < <(suite_plan)
+  done <<< "$plan"
+  printf '%s\n' "$seen"
 }
 
 # $1 是否为清单中的分组。
 suite_known_group() {
-  local group
-  while read -r group; do
-    [ "$group" != "$1" ] || return 0
-  done < <(suite_groups)
+  local group plan
+  plan="$(suite_plan)" || return 1
+  while read -r group _; do
+    [ -n "$group" ] && [ "$group" = "$1" ] && return 0
+  done <<< "$plan"
   return 1
 }
 
 # 按执行顺序输出将运行的“分组 脚本”。$1 为空格分隔的已选分组，空串表示全部；
 # $2 非空时只保留以它开头的脚本名。清单只遍历一次，重复的分组不会重复运行。
 suite_selection() {
-  local selected="${1:-}" prefix="${2:-}" group script
+  local selected="${1:-}" prefix="${2:-}" group script plan found=0
+  # 进程替换会丢失清单生成器的退出码。先核对清单，避免零项或部分执行误报通过。
+  plan="$(suite_plan)" || { echo '无法读取测试清单' >&2; return 1; }
+  [ -n "$plan" ] || { echo '测试清单为空' >&2; return 1; }
   while read -r group script; do
     if [ -n "$prefix" ]; then
       case "$script" in "$prefix"*) ;; *) continue ;; esac
@@ -71,12 +78,19 @@ suite_selection() {
     if [ -n "$selected" ]; then
       case " $selected " in *" $group "*) ;; *) continue ;; esac
     fi
-    printf '%s %s\n' "$group" "$script"
-  done < <(suite_plan)
+    found=1
+    printf '%s %s\n' "$group" "$script" || return 1
+  done <<< "$plan"
+  [ "$found" -eq 1 ] || { echo '未选中测试脚本' >&2; return 1; }
 }
 
 # 当前时间的毫秒数，需要 GNU date。
-suite_now() { date +%s%3N; }
+suite_now() {
+  local stamp
+  stamp="$(date +%s%3N)" || return 1
+  case "$stamp" in ''|*[!0-9]*) return 1 ;; esac
+  printf '%s\n' "$stamp"
+}
 
 # 依次在独立进程中执行 suite_selection 的结果，任一脚本失败则返回 1，
 # 失败不中断，其余脚本照常执行。$1 为脚本所在目录，$2、$3 同 suite_selection，
@@ -85,31 +99,36 @@ suite_run() {
   local dir="$1" selected="${2:-}" prefix="${3:-}" timings="${4:-}"
   local group script code=0 rc=0 start end elapsed records='' wall
   local -a groups scripts
-  local i=0 n
+  local i=0 n rows
+  rows="$(suite_selection "$selected" "$prefix")" || return 1
   groups=()
   scripts=()
   # 先读完清单再执行：被测脚本的 stdin 仍是调用者的 stdin。
   while read -r group script; do
     groups+=("$group")
     scripts+=("$script")
-  done < <(suite_selection "$selected" "$prefix")
+  done <<< "$rows"
   n=${#scripts[@]}
-  [ -z "$timings" ] || wall="$(suite_now)"
+  if [ -n "$timings" ]; then wall="$(suite_now)" || return 2; fi
   while [ "$i" -lt "$n" ]; do
-    [ -z "$timings" ] || start="$(suite_now)"
+    if [ -n "$timings" ] && ! start="$(suite_now)"; then timings=''; fi
     code=0
     bash "$dir/${scripts[$i]}" || code=$?
     [ "$code" -eq 0 ] || rc=1
+    if [ -n "$timings" ] && ! end="$(suite_now)"; then timings=''; fi
     if [ -n "$timings" ]; then
-      end="$(suite_now)"
       elapsed=$((end - start))
       [ "$elapsed" -ge 0 ] || elapsed=0
       records="${records:+$records$'\n'}${groups[$i]} ${scripts[$i]} $code $elapsed"
     fi
     i=$((i + 1))
   done
-  if [ -n "$timings" ] && [ "$n" -gt 0 ]; then
-    suite_report "$records" "$(( $(suite_now) - wall ))"
+  if [ -n "${4:-}" ]; then
+    if [ -n "$timings" ] && end="$(suite_now)"; then
+      suite_report "$records" "$((end - wall))"
+    else
+      echo 'run-all: 运行中计时失败，省略统计' >&2
+    fi
   fi
   return "$rc"
 }

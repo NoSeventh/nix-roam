@@ -55,10 +55,11 @@ out="$(
     [ "${ROOT_KEYS[$j]}" = home-manager ] && printf 'hm_node=%s\n' "${ROOT_NODES[$j]}"
     j=$((j + 1))
   done
-  case " ${LOCK_NAMES[*]} " in
-    *" nixpkgs_2 "*) printf 'has_nixpkgs_2=yes\n' ;;
-    *) printf 'has_nixpkgs_2=no\n' ;;
-  esac
+  if [[ " ${LOCK_NAMES[*]} " = *" nixpkgs_2 "* ]]; then
+    printf 'has_nixpkgs_2=yes\n'
+  else
+    printf 'has_nixpkgs_2=no\n'
+  fi
 )"
 expect_sub 'read_flake_lock：真实 lock 解析 rc0' "$out" 'rc0'
 expect_eq 'read_flake_lock：真实 root 输入全集（lock 文件序）' \

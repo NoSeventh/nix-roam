@@ -4,13 +4,15 @@
 # 检出内直跑（bash tests/run-all.sh）与 flake checks（ROAM_TEST_REPO 指向 store 副本）
 # 行为等价；任一失败即非零退出。--group、--timings、--list 与 --help 见 usage。
 set -u
-DIR="$(cd "$(dirname "$0")" && pwd)"
+unset CDPATH
+DIR="$(cd "$(dirname "$0")" && pwd)" || exit 1
 # shellcheck source=/dev/null
-. "$DIR/suite.sh"
+. "$DIR/suite.sh" || exit 1
 
 usage() {
-  local groups='' group
-  cat <<'USAGE'
+  local groups
+  groups="$(suite_groups)" || return 1
+  cat <<'USAGE' || return 1
 用法：bash tests/run-all.sh [--group 分组]... [--timings] [--list] [--help]
 
 无参数时按固定顺序执行全部离线回归测试，每个脚本在独立 Bash 进程中运行。
@@ -22,9 +24,6 @@ usage() {
   --help        显示本说明
 
 USAGE
-  while read -r group; do
-    groups="${groups:+$groups }$group"
-  done < <(suite_groups)
   printf '分组：%s。各分组所含脚本见 --list，加 --group 只列出一个分组。\n' "$groups"
 }
 
@@ -56,18 +55,16 @@ done
 case "$action" in
   help)
     usage
-    exit 0
+    exit $?
     ;;
   list)
     suite_selection "$selected" ''
-    exit 0
+    exit $?
     ;;
 esac
-if [ -n "$timings" ]; then
-  case "$(suite_now)" in '' | *[!0-9]*) die "无法取得毫秒时间，--timings 需要 GNU date" ;; esac
-fi
 RC=0
-suite_run "$DIR" "$selected" '' "$timings" || RC=1
+suite_run "$DIR" "$selected" '' "$timings" || RC=$?
+if [ "$RC" -eq 2 ]; then die "无法取得毫秒时间，--timings 需要 GNU date"; fi
 if [ "$RC" -eq 0 ]; then
   printf 'run-all: ALL PASS\n'
 else

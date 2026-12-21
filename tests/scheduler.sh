@@ -163,6 +163,8 @@ check '--help 不生成临时文件' [ -z "$(ls -A "$work/tmp")" ]
 for word in --group --timings --list core lifecycle safety modules repository bootstrap; do
   check "--help 说明 $word" has "$out" "$word"
 done
+out="$(cd "$store" && CDPATH=.:.. bash tests/run-all.sh --list 2>&1)" || fail 'CDPATH 干扰入口路径'
+same 'CDPATH 不改变相对入口的清单' "$out" "$expected_plan"
 
 # 单个分组只执行本组脚本，顺序仍按清单。
 for group in core lifecycle safety modules repository bootstrap; do
@@ -240,16 +242,32 @@ check '不足五个脚本时运行成功' [ "$rc" -eq 0 ]
 same '不足五个脚本时最慢列表只列现有脚本' "$(slowest | LC_ALL=C sort)" "$(names bootstrap | LC_ALL=C sort)"
 check '不足五个脚本时标题写明实际项数' has "$out" '最慢 2 项'
 
-# 最慢列表取耗时最长的五项并按降序，其余不列入。
-slow="module-registry.sh=0.36 roam-modules.sh=0.30 bootstrap-flow.sh=0.24 bootstrap-helpers.sh=0.18 roam-native.sh=0.12 roam-mnt.sh=0.06"
-run_entry "$entry" --group modules --group bootstrap --group core --timings
+# 排序和累计使用确定的时间差，避免负载波动改变名次。第 5、6 项同耗时。
+printf '#!%s\n' "$BASH" > "$work/bin/date"
+cat >> "$work/bin/date" <<'CLOCK'
+awk '
+  $1=="module-registry.sh" {ms+=360}
+  $1=="roam-modules.sh" {ms+=300}
+  $1=="bootstrap-flow.sh" {ms+=240}
+  $1=="bootstrap-helpers.sh" {ms+=180}
+  $1=="roam-native.sh" || $1=="roam-mnt.sh" {ms+=120}
+  END {print 1000000+ms}' "$SCHED_LOG"
+CLOCK
+chmod +x "$work/bin/date"
+PATH="$work/bin:$PATH" run_entry "$entry" --group modules --group bootstrap --group core --timings
 check '最慢列表所在的运行成功' [ "$rc" -eq 0 ]
 same '最慢列表为耗时最长的五项，按降序' "$(slowest)" 'module-registry.sh
 roam-modules.sh
 bootstrap-flow.sh
 bootstrap-helpers.sh
 roam-native.sh'
+check '计时合计及墙钟时间准确' has "$out" '脚本累计 1.320 秒，总耗时 1.320 秒'
+same '分组累计准确' "$(awk '$1=="分组" {print $2,$5}' <<< "$out")" 'core 0.240
+modules 0.660
+bootstrap 0.420'
 # 休眠 0.36 秒的替身实测不得少于 0.30 秒：耗时来自真实测量而非占位值。
+slow="module-registry.sh=0.36"
+run_entry "$entry" --group modules --timings
 # shellcheck disable=SC2016  # awk 字段，不是 shell 变量。
 check '耗时反映真实执行时间' awk '$1 == "1." { found = 1; ok = ($3 >= 0.30) } END { exit !(found && ok) }' <<< "$out"
 slow=''
@@ -287,8 +305,32 @@ chmod +x "$work/bin/date"
 rc=0
 out="$(cd "$work/elsewhere" && PATH="$work/bin:$PATH" SCHED_LOG="$log" SCHED_REPO="$seen" \
   bash "$entry" --timings </dev/null 2>&1)" || rc=$?
-check '无法计时时非零退出' [ "$rc" -ne 0 ]
+check '无法计时时按用法错误退出' [ "$rc" -eq 2 ]
 check '无法计时不运行测试' [ ! -s "$log" ]
+
+# 统计中途失效时，仍须运行剩余脚本并保留真实失败。
+# shellcheck disable=SC2016  # SCHED_LOG 在替身中展开。
+printf '#!%s\n[ ! -s "$SCHED_LOG" ] || exit 1\necho 1000000\n' "$BASH" > "$work/bin/date"
+fail_with=roam-modules.sh
+PATH="$work/bin:$PATH" run_entry "$entry" --group modules --timings
+same '中途计时失败仍完整执行' "$(executed)" "$(names modules)"
+same '中途计时失败不掩盖脚本失败' "$rc" 1
+check '不输出失真的耗时' has "$out" '省略统计'
+fail_with=''
+
+# 只修改复制到临时目录的清单。读到一半失败时禁止执行残缺的计划。
+chmod u+w "$store/tests/suite.sh"
+printf '\nsuite_plan() { echo "core roam-core.sh"; return 77; }\n' >> "$store/tests/suite.sh"
+for run in "$entry" "$store/tests/roam-functions.sh"; do
+  run_entry "$run"
+  check '清单读取失败不能误报通过' [ "$rc" -ne 0 ]
+  check '不运行残缺清单' [ ! -s "$log" ]
+done
+run_entry "$entry" --list
+check '列举失败返回非零' [ "$rc" -ne 0 ]
+printf '\nsuite_plan() { return 0; }\n' >> "$store/tests/suite.sh"
+run_entry "$entry"
+check '空清单不能误报通过' [ "$rc" -ne 0 ]
 
 # 清单完整性：只比对、不执行。tests/*.sh 必须在清单里，或是已知的不经调度的脚本。
 present="$(find "$repo/tests" -maxdepth 1 -name '*.sh' -printf '%f\n' | LC_ALL=C sort)"
