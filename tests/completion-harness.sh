@@ -152,5 +152,77 @@ expect_eq 'status：空补全' "$got" ''
 got="$(compline roam bogus '')"
 expect_eq '未知子命令：空补全' "$got" ''
 
+# --- 帮助入口无副作用 & 一级命令四处一致性 ---
+# shellcheck source=/dev/null
+source "$REPO/tests/fixture-helpers.sh"
+help_work="$(mktemp -d)" || exit 1
+trap 'rm -rf "$help_work"' EXIT
+mkdir -p "$help_work/home" "$help_work/cwd" "$help_work/tools"
+fixture_stub_forbidden "$help_work/tools" "$help_work/forbidden" 91 \
+  nix home-manager git sudo ssh sshfs nh curl mountpoint findmnt
+run_help() {
+  (
+    cd "$help_work/cwd" || exit 1
+    HOME="$help_work/home" XDG_STATE_HOME="$help_work/state" PATH="$help_work/tools:$PATH" \
+      bash "$REPO/packages/roam.sh" "$@"
+  )
+}
+help_out="$(run_help --help 2>&1)"
+help_rc=$?
+expect_eq '帮助：--help rc=0' "$help_rc" 0
+for variant in '' help -h; do
+  if [ -n "$variant" ]; then
+    v_out="$(run_help "$variant" 2>&1)"
+  else
+    v_out="$(run_help 2>&1)"
+  fi
+  v_rc=$?
+  expect_eq "帮助：${variant:-无参数} rc=0" "$v_rc" 0
+  expect_eq "帮助：${variant:-无参数} 输出与 --help 一致" "$v_out" "$help_out"
+done
+expect_eq '帮助：不创建状态目录与日志' "$(test ! -e "$help_work/state" && echo clean || echo dirty)" clean
+expect_eq '帮助：不调用外部维护命令' "$(test ! -e "$help_work/forbidden" && echo clean || echo dirty)" clean
+
+unk_out="$(run_help __unknown_cmd__ 2>&1)"
+unk_rc=$?
+expect_eq '未知命令：非零退出 rc=1' "$unk_rc" 1
+case "$unk_out" in
+  *'用法：roam'*) ok '未知命令：stderr 输出用法提示' ;;
+  *) bad "未知命令：stderr 输出用法提示：[$unk_out] 不含 [用法：roam]" ;;
+esac
+expect_eq '未知命令：不创建状态目录' "$(test ! -e "$help_work/state" && echo clean || echo dirty)" clean
+expect_eq '未知命令：不调用外部维护命令' "$(test ! -e "$help_work/forbidden" && echo clean || echo dirty)" clean
+
+dispatched="$(awk '
+  /case "\$cmd" in/ { in_case=1; next }
+  in_case && /^[[:space:]]*esac([[:space:]]|$)/ { in_case=0; next }
+  in_case && /\)/ {
+    line=$0
+    sub(/\).*/, "", line)
+    gsub(/[[:space:]]+/, "", line)
+    n=split(line, parts, "|")
+    for (i=1; i<=n; i++) {
+      p=parts[i]
+      if (p != "" && p != "*" && p != "help" && p != "-h" && p != "--help") print p
+    }
+  }
+' "$REPO/packages/roam.sh" | LC_ALL=C sort -u)"
+expect_eq '一致性：分发的一级命令为 17 个' "$(printf '%s\n' "$dispatched" | wc -l | tr -d ' ')" 17
+help_cmds="$(printf '%s\n' "$help_out" | awk '/^  [a-z][a-z0-9-]*/ { if ($1 != "help") print $1 }' | LC_ALL=C sort -u)"
+expect_eq '一致性：help 输出覆盖全部一级命令' "$help_cmds" "$dispatched"
+comp_raw="$(compline roam '' | joined)"
+comp_cmds="$(compline roam '' | awk '$1 != "help" && $1 != "-h" && $1 != "--help"' | LC_ALL=C sort -u)"
+expect_eq '一致性：一级补全覆盖全部一级命令' "$comp_cmds" "$dispatched"
+for flag in help -h --help; do
+  expect_contains "一致性：一级补全含 $flag" "$comp_raw" "$flag"
+done
+missing_docs=''
+while IFS= read -r cmd; do
+  if ! grep -qE "(roam ${cmd}([^a-z0-9_-]|$)|\`${cmd}\`)" "$REPO/docs/roam.md"; then
+    missing_docs="${missing_docs:+$missing_docs }$cmd"
+  fi
+done <<< "$dispatched"
+expect_eq '一致性：docs/roam.md 覆盖全部一级命令' "$missing_docs" ''
+
 printf 'completion-harness: %d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

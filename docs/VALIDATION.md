@@ -4,6 +4,16 @@
 
 多系统时期的完整记录可在有提交历史的检出中用 `git show b393582:docs/VALIDATION.md` 查阅。旧版实现见 `d4e6df9`。主线从下方 2026-12-18 的迁移开始。
 
+## 2026-12-21 第六轮 6.3  roam 一级帮助整理与命令一致性检查
+
+Gentoo Linux 2.18、WSL2 x86_64、独立单用户 Nix 2.35.2，无 `/etc/NIXOS`。未激活配置、未改动真实 HOME、软件包、模块选配、`flake.lock`、工作流或钩子。
+
+- 按“日常使用 / 软件与模块 / 备份与恢复 / 环境维护 / 帮助”重组 [core.sh](../packages/roam/core.sh) 中的 `usage()`，保留全部 17 个一级命令及 `help` / `-h` / `--help`，明确标注 `[仓库外可用]`、只读预览与写入边界、`doctor --offline/--safety/--path`、`module migrate`、`gc --system`、`prune` 单类清理、`restore --replace` 和 `uninstall` 保护提示，仅列举实际支持 `--help` 的 8 个子命令。
+- 在 [completion-harness.sh](../tests/completion-harness.sh) 增加 20 项帮助无副作用与四处一致性校验（47 → 67 项）：在仓库外隔离目录以禁止桩验证无参数、`help`、`-h`、`--help` 返回 0 且输出一致、不创建状态目录/日志/锁、不调用外部命令，未知命令返回 1 并输出用法；核对 `packages/roam.sh` 分发、实际帮助输出、实际补全与 `docs/roam.md` 均完整覆盖全部 17 个一级命令。
+- 核对 [README.md](../README.md) 与 [roam.md](roam.md) 已有结构满足全部入口说明，所有本地 Markdown 链接及锚点校验通过，无多余改动。
+- `bash tests/run-all.sh --timings`（`/usr/bin/bash`）通过 29 个脚本共 1,109 项，脚本累计 88.739 秒、墙钟 88.807 秒；`nix flake check path:./.` 全量通过（含 `shellcheck-scripts` 与沙箱内 29 个脚本 / 1,109 项）。
+- 两架构默认激活包求值通过（`x86_64-linux` 指向 `d8a9vj9g…drv`，`aarch64-linux` 指向 `xfamw6p3…drv`）。`nix build --no-link` 实构建 `x86_64-linux` 默认（`80syb9nd…`）与本机选配（`bzq5xl7w…`）：对比 `b9ce7f9` 默认产物（`32k4lqap…`），`home-path/bin` 保持 284 / 423 个同名条目且仅 `roam` 链接更新，`home-files` 内容完全一致。在 `/tmp` 执行两套新构建的 `roam --help`，输出与源码入口逐字节一致。ARM64 仅求值，未激活。
+
 ## 2026-12-21 第六轮 6.2  测试公共设施精简
 
 Gentoo Linux 2.18、WSL2 x86_64、独立单用户 Nix 2.35.2，无 `/etc/NIXOS`。本次仅修改 `tests/` 与本记录，未改动生产代码、软件包、模块选配、`flake.lock`、工作流或钩子，未激活或修改真实 HOME。
