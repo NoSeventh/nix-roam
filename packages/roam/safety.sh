@@ -69,6 +69,44 @@ safety_logs() {
   if [ "$unsafe" -eq 0 ] && [ "$shared" -eq 0 ]; then ok '日志及挂载锁权限'; fi
 }
 
+# Only expose categories. Unknown names may contain private information.
+safety_stages() {
+  local dir name empty=0 unknown=0 builds=0 snapshots=0 plans=0
+  for dir in "$life_tx/"* "$life_tx"/.[!.]* "$life_tx"/..?*; do
+    life_present "$dir" || continue
+    name="${dir##*/}"
+    case "$name" in
+      writer.lock|initial|restore.pending|uninstall.pending|uninstalled) continue ;;
+      prune-*) continue ;; # Reported separately by safety_history.
+      restore-complete.*|restore-cancelled.*|uninstall-complete.*)
+        if safety_try life_empty_archive "$dir"; then
+          empty=$((empty+1))
+        elif ! safety_try life_private "$dir" 700 || ! safety_try life_private "$dir/record" 700; then
+          unknown=$((unknown+1))
+        fi
+        continue ;;
+    esac
+    if [[ "$name" =~ ^record\.[a-zA-Z0-9]{8}$ ]] && safety_try life_private "$dir" 600; then
+      builds=$((builds+1))
+    elif ! safety_try life_private "$dir" 700; then
+      unknown=$((unknown+1))
+    elif [[ "$name" =~ ^build\.[a-zA-Z0-9]{8}$ ]]; then
+      builds=$((builds+1))
+    elif [[ "$name" =~ ^[0-9]{8}-[0-9]{6}\.[a-zA-Z0-9]{8}$ ]]; then
+      snapshots=$((snapshots+1))
+    elif [[ "$name" =~ ^(restore|uninstall)\.[a-zA-Z0-9]{8}$ ]]; then
+      plans=$((plans+1))
+    else
+      unknown=$((unknown+1))
+    fi
+  done
+  if [ "$empty" -gt 0 ]; then warn "空归档目录 $empty 项，可能在归档时中断，续做同类操作可复用"; fi
+  if [ "$builds" -gt 0 ]; then warn "未发布的基线或安装记录 $builds 项，请保留暂存并核对引导日志"; fi
+  if [ "$snapshots" -gt 0 ]; then warn "未发布快照 $snapshots 项，请保留暂存并运行 roam backup --verify 核对已发布备份"; fi
+  if [ "$plans" -gt 0 ]; then warn "未发布的恢复或卸载计划 $plans 项，请核对操作进度，不要自行改名或删除"; fi
+  if [ "$unknown" -gt 0 ]; then fail "未知或异常事务 $unknown 项，请保留现场并检查 transactions/，不要直接删除"; fi
+}
+
 safety_transactions() {
   local lock="$life_tx/writer.lock"
   if life_present "$lock"; then
@@ -81,11 +119,23 @@ safety_transactions() {
   if life_present "$life_pending"; then fail '恢复未完成，请在仓库预览 bash packages/roam.sh restore --resume --dry-run'; fi
   if life_present "$life_removal"; then fail '卸载未完成，请在仓库预览 bash packages/roam.sh uninstall --resume --dry-run'; fi
   if life_present "$life_tx/initial"; then
-    if safety_try life_check_initial; then warn '首次引导暂存仍在，请核对引导日志'
-    else fail '首次引导暂存异常'; fi
+    if life_present "$life_root/baseline"; then
+      if ! command -v jq >/dev/null; then warn '已有基线和初始暂存，缺少 jq，无法核对'
+      elif safety_try backup_initial_remainder check; then
+        warn '基线已生成，初始暂存待收尾，请核对后重新运行 bash bootstrap/bootstrap.sh'
+      else fail '首次引导暂存异常或与基线不符，请保留现场'; fi
+    elif safety_try life_check_initial; then warn '首次引导暂存仍在，请核对日志后重新运行 bash bootstrap/bootstrap.sh'
+    else fail '首次引导暂存异常，请保留现场'; fi
   fi
+  safety_stages
   if life_present "$life_removed"; then
-    if safety_try life_check_removed; then removed=true; ok '已有完整卸载回执，保留备份'
+    if safety_try life_check_removed; then
+      removed=true
+      if life_present "$life_removed/installation.json"; then
+        warn '重装归档未完成，请核对日志后重新运行 bash bootstrap/bootstrap.sh'
+      else
+        ok '已有完整卸载回执，保留备份'
+      fi
     else fail '卸载回执与安装记录不符'; fi
   fi
 }

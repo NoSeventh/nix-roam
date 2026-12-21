@@ -90,6 +90,30 @@ rmdir "$tx/writer.lock" "$tx/restore.pending" "$tx/uninstall.pending"
 mkdir "$tx/initial"
 check 1 '首次引导暂存异常'
 rmdir "$tx/initial"
+# Classify interrupted publishing without printing names or modifying them.
+mkdir "$tx/build.ABCDEFGH" "$tx/20260203-040506.12345678" "$tx/uninstall.00000000"
+touch "$tx/record.12345678"
+check 0 '未发布的基线或安装记录 2 项'
+grep -q '未发布快照 1 项' report
+grep -q '未发布的恢复或卸载计划 1 项' report
+rmdir "$tx/build.ABCDEFGH" "$tx/20260203-040506.12345678" "$tx/uninstall.00000000"
+unlink "$tx/record.12345678"
+empty="$tx/restore-cancelled.12345678"
+mkdir "$empty"
+check 0 '空归档目录 1 项'
+test -d "$empty"
+echo private > "$empty/.$canary"
+check 1 '未知或异常事务'
+unlink "$empty/.$canary"
+chmod 755 "$empty"
+check 1 '未知或异常事务'
+rmdir "$empty"
+ln -s "$work" "$empty"
+check 1 '未知或异常事务'
+unlink "$empty"
+mkdir "$tx/.$canary"
+check 1 '未知或异常事务'
+rmdir "$tx/.$canary"
 mkdir "$tx/uninstalled"
 check 1 '卸载回执与安装记录不符'
 rmdir "$tx/uninstalled"

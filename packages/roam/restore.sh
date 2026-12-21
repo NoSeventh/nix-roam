@@ -228,9 +228,7 @@ restore_load() {
 }
 
 restore_archive() {
-  local dir
-  dir="$(mktemp -d "$life_tx/restore-$1.XXXXXXXX")"
-  mv -T -- "$life_pending" "$dir/record"
+  life_archive "$life_pending" "restore-$1"
 }
 
 # Work in the destination directory, create parents one at a time and

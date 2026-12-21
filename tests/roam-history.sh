@@ -114,6 +114,21 @@ grep -q '0 项失败 / 1 项提醒' report || { cat report >&2; exit 1; }
 if grep -Eq 'restore-complete\.|local\.x86|switch-2020' report; then exit 1; fi
 run 0 "引用 source  $old" prune --snapshots --list
 audit_end readonly
+# Leftovers from earlier releases cannot contain a reference if and
+# only if the exact private wrapper is provably empty.
+empty="$tx/restore-complete.88888888"
+mkdir "$empty" "$tx/restore-cancelled.88888888" "$tx/uninstall-complete.88888888"
+audit_begin "$work"
+run 0 '空归档目录 3 项' doctor --safety
+run 0 '候选恢复记录 2 份' prune --transactions --list
+run 0 "引用 source  $old" prune --snapshots --list
+audit_end empty-archives
+touch "$empty/.unknown"
+run 1 '校验失败' prune --transactions --yes
+run 1 '引用校验失败' prune --snapshots --yes
+test -f "$empty/.unknown"
+rm "$empty/.unknown"
+rmdir "$empty" "$tx/restore-cancelled.88888888" "$tx/uninstall-complete.88888888"
 target="$copies/local.x86_64-linux.json.00000001"
 mv "$target" saved
 ln -s "$work/saved" "$target"

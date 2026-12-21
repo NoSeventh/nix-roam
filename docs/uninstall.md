@@ -65,3 +65,5 @@ nix --version
 若还原后的登录配置没有加载 Nix，可在当前会话临时执行 `export PATH="$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:$PATH"`，再按本机安装方式检查登录配置。卸载前原件从未启用 flakes 时，后续 Nix 命令可能需要显式指定实验特性。
 
 需要重装时，检查本机选配后运行 `bash bootstrap/bootstrap.sh`。引导会把上次安装记录和已有基线移入 `transactions/uninstall-complete.<随机值>/record/`，重新采集当下状态作为新基线，保留原有快照和同目录备份。历史基线保存在归档目录，`backup --list` 中的 `baseline` 对应当前这次安装。
+
+重装归档期间若中断，旧安装记录和基线可能已移入 `transactions/uninstalled/`。请保留回执，在原检出用 `bash packages/roam.sh doctor --safety` 核对，然后重新运行引导。引导核对回执并继续归档，已移动的原件不会重复采集。仅复用经核实为空的同类私有归档目录。若仍有 `uninstall.pending/`，先按[中断后继续](#中断后继续)完成卸载。

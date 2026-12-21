@@ -131,12 +131,18 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   moving dotfiles. Record installation only after activation. Keep snapshots
   outside the checkout and store. Never follow saved symlinks or treat legacy
   backup candidates as originals. Adoption is explicit and idempotent. See
-  [backup](docs/backup.md).
+  [backup](docs/backup.md). If initial staging survives publication, verify
+  the baseline, index and all remaining objects before finishing under the
+  lock. Never recapture current files to replace the original baseline.
 - Resolve restore targets from the fixed local allowlist. Only restore
   ordinary files and the matching local selection. Require explicit per-file
   authorization for replacements. Never overwrite managed paths or links.
   Verify the safety snapshot before writing. Hold the shared writer lock and
   keep pending restores resumable. Preview and list must not write.
+  Only reuse [empty archive directories](docs/host-safety.md#中断后的事务判断)
+  with exact names, ownership, private mode and no entries including hidden
+  files. Preserve unresolved transactions and report their categories without
+  printing untrusted names or modifying state.
 - Keep [uninstall](docs/uninstall.md) scoped to a verified nix-roam
   generation and its matching profile entry. Require a checked snapshot
   before detaching. Preserve other profiles, numbered generations, native

@@ -125,17 +125,101 @@ backup_publish() {
   printf '已保存 %s %s\n' "$kind" "$dest"
 }
 
+# Rebuild the exact pre-Nix index from the verified v1 baseline. Only the
+# fixed prefix was in initial/. Managed paths were added after the build.
+# shellcheck disable=SC2016
+backup_initial_index() {
+  jq -er --args '
+    $ARGS.positional as $paths | ($paths|length) as $n |
+    select((.files|length)>=$n) |
+    . as $m | select(all(range($n); . as $i |
+      $m.files[$i].path==$paths[$i] and
+      $m.files[$i].scope==(if $i<$n-2 then "home" else "repo" end))) |
+    ([.uid,.host,.home,.created,.generation,
+      (if .hadNix then "yes" else "no" end),
+      (if .hadHomeManager then "yes" else "no" end),.git] | join("\t")),
+    (.files[:$n][] | [.scope,.path,.type,.mode,.sha256,.loader] | join("\t"))
+  ' "${life_home_paths[@]}" flake.lock "local.$life_host.json" < "$life_root/baseline/manifest.json"
+}
+
+# A previous run may have stopped after publishing baseline, between two
+# unlinks, or just before rmdir. Verify every survivor before removing any.
+backup_initial_remainder() (
+  local action="$1" raw="$life_tx/initial" index hash item i=0 digest count=0
+  local -a blobs
+  life_private "$raw" 700
+  backup_check "$life_root/baseline" baseline
+  if life_present "$life_install"; then
+    backup_check_record "$life_root/baseline"
+    jq -se --arg digest "$(life_sha "$life_root/baseline/manifest.json")" \
+      --arg home "$HOME" --arg host "$life_host" --argjson uid "$EUID" '
+      length==1 and (.[0] | .version==1 and .home==$home and .host==$host and .uid==$uid
+        and .origin=="baseline" and .reference=="baseline" and .manifestSha256==$digest)
+    ' "$life_install" >/dev/null || life_error '安装记录未指向当前基线，保留暂存'
+  fi
+  index="$(backup_initial_index)" || life_error '基线与初始记录的固定条目不符'
+  hash="$(printf '%s\n' "$index" | sha256sum)" || life_error '无法核对初始记录'
+  hash="${hash%% *}"
+  unset GLOBIGNORE
+  shopt -s dotglob nullglob
+  for item in "$raw"/*; do
+    case "${item##*/}" in
+      index)
+        life_private "$item" 600
+        [ "$(life_sha "$item")" = "$hash" ] || life_error '初始索引与基线不符' ;;
+      complete)
+        life_private "$item" 600
+        [ "$(cat "$item")" = "$hash" ] && [ "$(stat -c %s "$item")" = 64 ] ||
+          life_error '初始摘要与基线不符' ;;
+      files) life_private "$item" 700 ;;
+      *) life_error '初始暂存含未知内容' ;;
+    esac
+  done
+  set -- "$raw/files/"*
+  {
+    read -r _
+    while IFS=$'\t' read -r _ _ _ _ digest _; do
+      item="$raw/files/$i"
+      if life_present "$item"; then
+        life_private "$item" 600
+        [ "$digest" != - ] && [ "$(life_sha "$item")" = "$digest" ] ||
+          life_error '初始文件与基线不符'
+        blobs[count]="$item"
+        count=$((count + 1))
+      fi
+      i=$((i + 1))
+    done
+  } <<< "$index"
+  [ "$count" = "$#" ] || life_error '初始暂存含未知文件'
+  if [ "$count" -gt 0 ] && { ! life_present "$raw/index" || ! life_present "$raw/complete"; }; then
+    life_error '初始暂存缺少索引或摘要，保留现场'
+  fi
+  if [ "$action" != finish ]; then return 0; fi
+  for item in "${blobs[@]+"${blobs[@]}"}" "$raw/index" "$raw/complete"; do
+    life_present "$item" || continue
+    life_private "$item" 600
+    rm -- "$item" || life_error '初始暂存收尾中断，请重新引导'
+  done
+  if life_present "$raw/files"; then rmdir "$raw/files" || life_error '初始文件目录非空'; fi
+  rmdir "$raw" || life_error '初始暂存目录非空'
+)
+
 # Called only with the newly built profile on PATH, before moving dotfiles.
 backup_finish_initial() (
   umask 077
   local gen="$1" raw="$life_tx/initial" life_stage life_count=0 life_preview=false
   local scope name kind mode digest loader src
-  if life_present "$life_install"; then return 0; fi
-  if life_present "$life_root/baseline"; then
-    backup_check "$life_root/baseline" baseline
+  if ! life_present "$raw"; then
+    if ! life_present "$life_install" && life_present "$life_root/baseline"; then
+      backup_check "$life_root/baseline" baseline
+    fi
     return 0
   fi
-  if ! life_present "$raw"; then return 0; fi
+  if life_present "$life_root/baseline"; then
+    backup_initial_remainder finish
+    return
+  fi
+  if life_present "$life_install"; then life_error '已有安装记录但缺少初始基线，请保留暂存'; fi
   life_check_initial
   life_stage="$(mktemp -d "$life_tx/build.XXXXXXXX")"
   mkdir "$life_stage/files"
@@ -151,17 +235,9 @@ backup_finish_initial() (
       life_count=$((life_count + 1))
     done
   } < "$raw/index"
-  local raw_count="$life_count"
   backup_inventory "$gen"
   backup_publish baseline baseline "$gen" "$life_root/baseline"
-  # Only remove the raw objects we captured and verified.
-  local i=0
-  while [ "$i" -lt "$raw_count" ]; do
-    if [ -f "$raw/files/$i" ]; then rm "$raw/files/$i"; fi
-    i=$((i + 1))
-  done
-  rm "$raw/index" "$raw/complete"
-  rmdir "$raw/files" "$raw"
+  backup_initial_remainder finish
 )
 
 backup_read() {
@@ -194,9 +270,12 @@ backup_read() {
       printf '校验通过 %s\n' "$id"
     fi
   done
-  if [ -d "$life_tx/initial" ]; then
+  if [ -z "$want" ] && life_present "$life_tx/initial"; then
     echo '首次引导暂存尚未清理，请检查引导日志。' >&2
-    if [ "$action" = verify ] && [ -z "$want" ]; then life_check_initial; fi
+    if [ "$action" = verify ]; then
+      if life_present "$life_root/baseline"; then backup_initial_remainder check
+      else life_check_initial; fi
+    fi
   fi
   if [ "$action" = verify ] && [ -z "$want" ] && [ -n "$anchor" ]; then life_error '安装记录对应的备份缺失'; fi
   if [ "$any" = false ]; then

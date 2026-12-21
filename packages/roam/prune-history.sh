@@ -71,6 +71,7 @@ history_catalog() {
       life_present "$item" || continue
       id="${item##*/}"
       [[ "$id" =~ ^restore-(complete|cancelled)\.[a-zA-Z0-9]{8}$ ]] || continue
+      if life_empty_archive "$item"; then continue; fi
       history_record "$id" "$item"
     done
   else

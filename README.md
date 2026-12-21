@@ -18,6 +18,8 @@ bash bootstrap/bootstrap.sh --check
 
 预检只读。请将密钥、令牌和项目的 `.env` 放在仓库外，`path:./.` 会包含 Git 忽略的文件。安装前可按[宿主修改范围](docs/host-safety.md#宿主修改范围)核对写入条件和卸载后保留的内容。
 
+WSL2 建议把检出和状态目录都放在发行版自己的 Linux 文件系统。详见[文件系统与保护边界](docs/host-safety.md#文件系统与保护边界)。安装或恢复中断后，先运行 `bash packages/roam.sh doctor --safety`，按[事务状态](docs/host-safety.md#中断后的事务判断)决定如何继续。
+
 确认 [meta.json](meta.json) 的 `username` 与 `id -un` 一致，家目录默认为 `/home/<用户名>`。如果家目录位置不同，在同一文件显式设置 `homeDirectory`。默认账号是 `xuqihao`，换账号需修改 `username`。另请核对 [Git 身份和远程账号](home/personal.nix)，并为已有配置保留一份独立备份。
 
 ```bash

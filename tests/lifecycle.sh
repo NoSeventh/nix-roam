@@ -197,7 +197,9 @@ rm "$HOME/.bash_login"
 echo '{"modules":["rust"]}' > "$file"
 roam restore "$id" --dry-run
 test ! -e "$HOME/.bash_login"
+mkdir -m 700 "$state/transactions/restore-complete.00000001"
 roam restore "$id" --replace "$file" --yes
+test -f "$state/transactions/restore-complete.00000001/record/plan.json"
 roam prune --snapshots --list >/tmp/restore-refs
 grep -q "引用 source  $id" /tmp/restore-refs
 grep -q "引用 pre-restore .* pre-restore " /tmp/restore-refs
@@ -290,12 +292,13 @@ grep -qx '#orig' "$HOME/.bashrc"
 grep -qx '#private-test' "$HOME/.ssh/id_ed25519"
 cmp "$file" "$HOME/selection"
 roam backup --verify
+mkdir -m 700 "$state/transactions/uninstall-complete.00000001"
 echo '#second' > "$HOME/.bashrc"
 export PATH="$HOME/.nix-profile/bin:/usr/bin:/bin"
 bash bootstrap/bootstrap.sh </dev/null
 roam backup --verify
 test -f "$HOME/.config/nix/nix.conf.backup"
-cmp "$HOME/first" "$state"/transactions/uninstall-complete.*/record/baseline/manifest.json
+cmp "$HOME/first" "$state/transactions/uninstall-complete.00000001/record/baseline/manifest.json"
 roam prune --snapshots --list >/tmp/archived-refs
 grep -q "引用 pre-uninstall " /tmp/archived-refs
 # Three deliberate edits after installation: reclaim a managed file, replace

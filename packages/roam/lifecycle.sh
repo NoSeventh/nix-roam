@@ -254,6 +254,38 @@ life_start() {
   life_fixed
 }
 
+# A stopped rename can leave an empty wrapper. Only a private, fully
+# enumerable wrapper with an exact mktemp name can be reused or skipped.
+life_empty_archive() (
+  local dir="$1" entry
+  [[ "${dir##*/}" =~ ^(restore-complete|restore-cancelled|uninstall-complete)\.[a-zA-Z0-9]{8}$ ]] || return 1
+  life_private "$dir" 700
+  if life_present "$dir/record"; then return 1; fi
+  entry="$(find "$dir" -mindepth 1 -maxdepth 1 -print -quit)" || return 1
+  [ -z "$entry" ]
+)
+
+# Called under the writer lock. Reinstall can run before GNU mv and jq.
+life_archive() {
+  local src="$1" prefix="$2" dir target=''
+  for dir in "$life_tx/$prefix".*; do
+    life_present "$dir" || continue
+    if life_empty_archive "$dir"; then target="$dir"; break; fi
+  done
+  if [ -z "$target" ]; then
+    target="$(mktemp -d "$life_tx/$prefix.XXXXXXXX")" || life_error '无法创建事务归档'
+  fi
+  life_private "$target" 700
+  if life_present "$target/record"; then life_error '事务归档目标已占用'; fi
+  if [ "$prefix" = uninstall-complete ]; then
+    mv "$src" "$target/record" || life_error '卸载记录归档中断，请重新引导'
+    echo "上次安装记录已保存到 $target/record"
+  else
+    mv -nT -- "$src" "$target/record" || life_error '恢复记录归档中断，请重试'
+    if life_present "$src"; then life_error '事务归档目标已占用'; fi
+  fi
+}
+
 life_check_removed() {
   local record="$life_install"
   life_private "$life_removed" 700
@@ -277,16 +309,15 @@ life_before_install() (
   if life_present "$life_removed"; then
     life_check_removed
     if [ -n "$(life_generation)" ]; then life_error '卸载后已有其他激活世代，请先核对安装记录'; fi
-    local old archive
+    if life_present "$life_stage"; then life_error '上次安装仍有初始暂存，保留卸载回执，请先核对'; fi
+    local old
     for old in "$life_install" "$life_root/baseline"; do
       if life_present "$old"; then
         if life_present "$life_removed/${old##*/}"; then life_error '上次卸载存档冲突'; fi
         mv "$old" "$life_removed/"
       fi
     done
-    archive="$(mktemp -d "$life_tx/uninstall-complete.XXXXXXXX")"
-    mv "$life_removed" "$archive/record"
-    echo "上次安装记录已保存到 $archive/record"
+    life_archive "$life_removed" uninstall-complete
   fi
   if life_present "$life_install" || life_present "$life_root/baseline"; then return 0; fi
   if life_present "$life_stage"; then

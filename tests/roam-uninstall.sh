@@ -67,6 +67,7 @@ REAL_MV="$(command -v mv)"
 printf '#!%s\n' "$BASH" > "$pkg/bin/mv"
 cat >> "$pkg/bin/mv" <<'STUB'
 if [ "${FAIL:-}" = snapshot ] && [[ "${!#}" = */snapshots/* ]]; then exit 75; fi
+if [ "${FAIL:-}" = archive ] && [[ "${!#}" = */uninstall-complete.*/record ]]; then exit 76; fi
 exec "$REAL_MV" "$@"
 STUB
 chmod +x "$pkg/bin/mv"
@@ -97,9 +98,45 @@ test ! -e "$state"
   life_init "$(standalone_target)"
   life_lock
   life_before_install
+  cp -a "$tx/initial" "$work/raw"
   backup_finish_initial "$gen"
   backup_after_install "$gen"
 ) >/dev/null
+# A legacy run could already have activated before discovering leftover
+# raw files. Test a partial release against that installed baseline.
+cp -a "$work/raw" "$tx/initial"
+rm "$tx/initial/files/0"
+finish_capture() (
+  # shellcheck source=/dev/null
+  source "$cli"
+  life_init "$(standalone_target)"
+  life_lock
+  life_before_install
+  backup_finish_initial "$gen"
+)
+bash "$cli" doctor --safety > "$work/diagnosis"
+grep -q '初始暂存待收尾' "$work/diagnosis"
+bash "$cli" backup --verify >/dev/null 2>&1
+test -f "$tx/initial/index"
+cp "$state/installation.json" "$work/record"
+jq '.manifestSha256="invalid"' "$work/record" > "$state/installation.json"
+if finish_capture >/dev/null 2>&1; then exit 1; fi
+cp "$work/record" "$state/installation.json"
+ln -s "$HOME/.bashrc" "$tx/initial/files/0"
+if finish_capture >/dev/null 2>&1; then exit 1; fi
+test -L "$tx/initial/files/0"
+rm "$tx/initial/files/0"
+cp "$tx/initial/index" "$work/index"
+echo altered >> "$tx/initial/index"
+if finish_capture >/dev/null 2>&1; then exit 1; fi
+cp "$work/index" "$tx/initial/index"
+finish_capture
+test ! -e "$tx/initial"
+grep -qx original "$HOME/.bashrc"
+mkdir -m 700 "$tx/initial"
+finish_capture
+test ! -e "$tx/initial"
+count=$((count+1))
 ln -s "$gen" "$profiles/home-manager-4-link"
 ln -s home-manager-4-link "$profiles/home-manager"
 ln -s "$gen" "$current"
@@ -257,4 +294,32 @@ jq -e '.elements=={nix:{active:true,storePaths:["keep"]}}' "$profile" >/dev/null
 run 0 --yes
 bash "$cli" backup --verify >/dev/null
 test "$(bash "$cli" backup --list | wc -l)" = 2
+# Stop just before publishing the previous installation's archive. The
+# baseline and installation record have already moved into the receipt.
+retry_install() (
+  # shellcheck source=/dev/null
+  source "$cli"
+  life_init "$(standalone_target)"
+  life_lock
+  life_before_install
+)
+cp "$state/baseline/manifest.json" "$work/manifest"
+rc=0
+PATH="$pkg/bin:$PATH" FAIL=archive retry_install >"$work/retry" 2>&1 || rc=$?
+test "$rc" = 1
+test ! -e "$tx/writer.lock"
+cmp "$tx/uninstalled/baseline/manifest.json" "$work/manifest"
+test -f "$tx/uninstalled/installation.json"
+set -- "$tx"/uninstall-complete.*
+test "$#" = 1 && test -d "$1"
+wrapper="$1"
+bash "$cli" doctor --safety > "$work/diagnosis"
+grep -q '重装归档未完成' "$work/diagnosis"
+retry_install >/dev/null
+test ! -e "$tx/uninstalled"
+cmp "$wrapper/record/baseline/manifest.json" "$work/manifest"
+test -f "$wrapper/record/installation.json"
+test -f "$tx/initial/complete"
+grep -qx user "$HOME/.gitconfig"
+count=$((count+1))
 echo "roam-uninstall: $count passed, 0 failed"

@@ -71,6 +71,8 @@
 
 [基线和手动快照](backup.md)保存在检出外，重复引导不会刷新基线。原有的同目录备份机制继续保留。[安全卸载后重装](uninstall.md#完成和重装)会归档上一轮基线并采集新的原始配置。
 
+若在发布基线后中断，先用 `bash packages/roam.sh doctor --safety` 核对[事务状态](host-safety.md#中断后的事务判断)。正式重试在构建后、移动用户文件前[核验并完成收尾](backup.md#初始暂存收尾)，保留原始基线。不要删除 `transactions/initial/` 来绕过校验。
+
 脚本将 `~/.bashrc`、`~/.gitconfig`、`~/.ssh/config` 和 `~/.profile` 中的普通文件移到同目录的 `.bak-年月日-时分秒` 文件。跳过符号链接，遇到重名备份就停止。Home Manager 另用 `.backup` 处理其他冲突，例如 `~/.config/nix/nix.conf`。存在卸载归档时会用 `.backup-年月日-时分秒`，避免与原有 `.backup` 重名。
 
 备份或激活失败时，脚本尝试恢复本次移动且原位置仍空的文件。新文件和悬空链接都会保留，原文件留在备份位置。已完成的安装、用户创建、Nix 设置和 Home Manager 世代可能仍然存在。激活成功后若仅登录自检失败，也会保留激活结果。详见[按阶段排障](troubleshooting.md)。

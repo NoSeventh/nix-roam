@@ -12,6 +12,8 @@ ls -lt "${XDG_STATE_HOME:-$HOME/.local/state}"/nix-roam/linux-*.log
 
 ## 卸载中断或重装
 
+先用 `bash packages/roam.sh doctor --safety` 区分未完成卸载、重装归档和初始暂存。参考[中断后的事务判断](host-safety.md#中断后的事务判断)。空归档目录可以保留，不要手动删除有内容的事务目录。
+
 当前 Bash 找不到已缓存的旧命令时先用 `hash -r`。请保留原检出和历史世代，在仓库根运行 `bash packages/roam.sh uninstall --resume --dry-run`。参见[中断后继续](uninstall.md#中断后继续)和[完成和重装](uninstall.md#完成和重装)。未完成的卸载会阻止重新引导。
 
 ## 旧版升级

@@ -92,7 +92,7 @@ snapshot_catalog() {
     snapshot_entry "$dir" "$name"
   done
   if life_present "$life_install"; then snapshot_install "$life_root"; fi
-  for dir in "$life_tx/"*; do
+  for dir in "$life_tx/"* "$life_tx"/.[!.]* "$life_tx"/..?*; do
     life_present "$dir" || continue
     name="${dir##*/}"
     case "$name" in
@@ -101,6 +101,10 @@ snapshot_catalog() {
       uninstall.pending|uninstalled) snapshot_transaction "$dir" uninstall ;;
       restore-complete.*|restore-cancelled.*|uninstall-complete.*)
         life_private "$dir" 700
+        if life_empty_archive "$dir"; then
+          echo '保留空事务归档，请用 roam doctor --safety 核对' >&2
+          continue
+        fi
         case "$name" in
           uninstall-*) snapshot_transaction "$dir/record" archive ;;
           *) snapshot_transaction "$dir/record" restore ;;

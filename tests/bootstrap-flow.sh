@@ -275,10 +275,57 @@ grep -Fxq "!include $HOME/.config/nix/github-access-tokens.conf" "$HOME/.config/
 [ ! -e "$HOME/.config/nix/github-access-tokens.conf" ]
 grep -qx original "$HOME/.bashrc"
 [ ! -e "$HOME/.bashrc.bak-stamp" ]
+# Interrupt each step of releasing the raw capture after baseline publication.
+# A retry must use the original manifest even if a native file has changed.
+raw="$state/transactions/initial"
+# A multi-call coreutils binary dispatches by basename, including in Nix.
+mkdir "$work/real"
+mv "$profile/rm" "$work/real/rm"
+stub "$profile/rm" <<'EOF_RM'
+if [[ "${!#}" = */transactions/initial/"${FAIL_AT:-none}" ]]; then
+  echo "interrupted $FAIL_AT" >> "$TRACE"
+  exit 89
+fi
+exec "$FIXTURE/real/rm" "$@"
+EOF_RM
+FAIL_AT=files/0 run_case 1 "$entry"
+grep -Fxq "interrupted files/0" "$TRACE"
+test -f "$raw/files/0"
+test ! -e "$state/transactions/writer.lock"
+cp "$state/baseline/manifest.json" "$work/original-manifest"
+echo edited > "$HOME/.profile"
+FAIL_AT=files/3 run_case 1 "$entry"
+grep -Fxq "interrupted files/3" "$TRACE"
+test ! -e "$raw/files/0"
+test -f "$raw/files/3"
+grep -qx edited "$HOME/.profile"
+grep -qx original "$state/baseline/files/3"
+# An unexpected hidden entry or a changed remaining blob blocks all removal.
+echo extra > "$raw/files/.unknown"
+run_case 1 "$entry"
+test -f "$raw/files/3"
+mv "$raw/files/.unknown" "$work/extra"
+mv "$raw/files/3" "$work/three"
+echo changed > "$raw/files/3"
+run_case 1 "$entry"
+grep -qx changed "$raw/files/3"
+mv "$work/three" "$raw/files/3"
+FAIL_AT=index run_case 1 "$entry"
+grep -Fxq "interrupted index" "$TRACE"
+test -f "$raw/index"
+test ! -e "$raw/files/3"
+FAIL_AT=complete run_case 1 "$entry"
+grep -Fxq "interrupted complete" "$TRACE"
+test ! -e "$raw/index"
+test -f "$raw/complete"
+grep -qx edited "$HOME/.profile"
+cmp "$state/baseline/manifest.json" "$work/original-manifest"
+echo original > "$HOME/.profile"
 echo prior > "$HOME/.ssh/config.bak-stamp"
 run_case 1 "$entry"
 grep -qx original "$HOME/.bashrc"
 grep -qx prior "$HOME/.ssh/config.bak-stamp"
+test ! -e "$raw"
 rm "$HOME/.ssh/config.bak-stamp"
 manifest="$state/baseline/manifest.json"
 jq -e '.kind=="baseline" and .hadNix==false and .hadHomeManager==false and

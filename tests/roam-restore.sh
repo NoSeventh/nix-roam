@@ -95,6 +95,7 @@ REAL_MV="$(command -v mv)"
 printf '#!%s\n' "$BASH" > "$work/bin/mv"
 cat >> "$work/bin/mv" <<'STUB'
 if [ "${FAIL:-}" = backup ] && [[ "${!#}" = */snapshots/* ]]; then exit 74; fi
+if [ "${FAIL:-}" = archive ] && [[ "${!#}" = */restore-*.*/record ]]; then exit 71; fi
 if [ "${!#}" = ./.profile ]; then
   case "${FAIL:-}" in
     before) exit 73 ;;
@@ -171,13 +172,23 @@ grep -qx second "$HOME/.profile"
 rm "$HOME/.profile"
 FAIL=after run 73 restore "$id" --yes
 grep -qx second "$HOME/.profile"
+FAIL=archive run 1 restore --resume --yes
+wrapper="$(find "$tx" -maxdepth 1 -type d -name 'restore-complete.*' -empty)"
+test -d "$wrapper" && test -d "$pending"
+test ! -e "$tx/writer.lock"
 run 0 restore --resume --yes
+test -f "$wrapper/record/plan.json"
 [ ! -e "$pending" ]
 rm "$HOME/.profile"
 FAIL=before run 73 restore "$id" --yes
 run 0 restore --cancel --dry-run
 [ -d "$pending" ]
+FAIL=archive run 1 restore --cancel --yes
+wrapper="$(find "$tx" -maxdepth 1 -type d -name 'restore-cancelled.*' -empty)"
+test -d "$wrapper" && test -f "$pending/plan.json"
+test ! -e "$tx/writer.lock"
 run 0 restore --cancel --yes
+test -f "$wrapper/record/plan.json"
 [ ! -e "$pending" ] && [ ! -e "$HOME/.profile" ] || exit 1
 run 0 backup --verify
 # Validate local selections from older backups before touching other files.
