@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # Sourced by packages/roam.sh; globals are shared across command files.
-# shellcheck disable=SC2034
-# os-release permits single/double quotes.
-os_pretty_name() {
-  local label
-  label="$(sed -n 's/^PRETTY_NAME=//p' "${1:-/etc/os-release}" 2>/dev/null | head -n 1)" || return 0
-  label="${label#\"}"
-  label="${label%\"}"
-  label="${label#\'}"
-  label="${label%\'}"
-  printf '%s' "$label"
-}
-
 cmd_info() {
   local target u current pretty
   pretty="$(os_pretty_name)"

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Sourced by packages/roam.sh; globals are shared across command files.
-# shellcheck disable=SC2034
 cmd_check() {
   local build=false targets='' attrs='' t a rc=0 total=0 i cktmp
   while [ "$#" -gt 0 ]; do

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Sourced by packages/roam.sh; globals are shared across command files.
-# shellcheck disable=SC2034
 cmd_switch() (
   local target u
   repo_check

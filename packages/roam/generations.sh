@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sourced by packages/roam.sh; globals are shared across command files.
 # shellcheck disable=SC2034
-# --- 2. home-manager 世代解析（standalone 侧 status/rollback 共用）---
+# --- home-manager 世代解析（standalone 侧 status/rollback 共用）---
 # 行样例：`2026-09-28 01:17 : id 21 -> /nix/store/xxx-home-manager-generation (current)`
 # 新→旧排列；填平行数组 GEN_DATES/GEN_IDS/GEN_PATHS 与当前下标 GEN_CURRENT；
 # 无世代或找不到 (current) 标记时返回 1。

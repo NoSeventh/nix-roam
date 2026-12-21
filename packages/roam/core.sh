@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Sourced by packages/roam.sh; globals are shared across command files.
-# shellcheck disable=SC2034
 usage() {
   cat <<'EOF'
 用法：roam <子命令> [参数]
@@ -56,10 +55,21 @@ EOF
 
 die() { printf 'roam: 错误：%s\n' "$*" >&2; exit 1; }
 
-# --- 1. 宿主与仓库探测 ---
+# --- 宿主与仓库探测 ---
 kernel="$(uname -s)"
 
 is_wsl() { uname -r | grep -qi microsoft; }
+
+# os-release permits single/double quotes.
+os_pretty_name() {
+  local label
+  label="$(sed -n 's/^PRETTY_NAME=//p' "${1:-/etc/os-release}" 2>/dev/null | head -n 1)" || return 0
+  label="${label#\"}"
+  label="${label%\"}"
+  label="${label#\'}"
+  label="${label%\'}"
+  printf '%s' "$label"
+}
 
 repo_check() {
   [ -f flake.nix ] && [ -f meta.json ] \

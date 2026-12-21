@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Sourced by packages/roam.sh; globals are shared across command files.
-# shellcheck disable=SC2034,SC2154  # kernel is initialized by core.sh
 # --- gc：手动清理旧世代与无引用 store 路径 ---
 gc_usage() {
   cat <<'EOF'
@@ -96,6 +95,7 @@ cmd_gc() (
     esac
   done
 
+  # shellcheck disable=SC2154  # kernel is set by core.sh when sourced.
   [ "$kernel" = Linux ] || die "gc: 不支持的系统：$kernel"
   os_name="$(os_pretty_name)"
   environment="${os_name:-Linux}（独立 Nix）"

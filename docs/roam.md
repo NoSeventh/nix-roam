@@ -2,7 +2,7 @@
 
 [roam.sh](../packages/roam.sh) 显式加载 [命令文件](../packages/roam/)。[roam.nix](../packages/roam.nix) 将命令目录固定到 Nix store，和 Bash 补全一起安装。`jq`、`nh` 等由 CLI 列表提供，Home Manager 命令由引导脚本安装。切换前可直接执行 `bash packages/roam.sh <命令>` 使用检出中的版本。
 
-[core.sh](../packages/roam/core.sh) 统一校验架构、目标和日志路径。[switch.sh](../packages/roam/switch.sh) 负责登录用户检查与切换。[diagnostics.sh](../packages/roam/diagnostics.sh) 提供 `info`、`status`、`doctor`，其中 `status` 和常规体检分别读取一次世代列表，再用[同一套比较逻辑](../packages/roam/generations.sh)核对当前配置。
+[core.sh](../packages/roam/core.sh) 统一探测发行版名称（供 `info` 和 `gc` 共用），并校验架构、目标和日志路径。[switch.sh](../packages/roam/switch.sh) 负责登录用户检查与切换。[diagnostics.sh](../packages/roam/diagnostics.sh) 提供 `info`、`status`、`doctor`，其中 `status` 和常规体检分别读取一次世代列表，再用[同一套比较逻辑](../packages/roam/generations.sh)核对当前配置。
 
 `roam --help` 按使用场景列出命令，并标明哪些操作可在仓库外执行。仅对帮助末尾列出的子命令使用 `--help`。例如 `roam switch --help` 会进入切换流程并把参数传给 nh。
 

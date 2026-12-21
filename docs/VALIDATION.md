@@ -4,6 +4,13 @@
 
 多系统时期的完整记录可在有提交历史的检出中用 `git show b393582:docs/VALIDATION.md` 查阅。旧版实现见 `d4e6df9`。主线从下方 2026-12-18 的迁移开始。
 
+## 2026-12-21 第六轮 6.4A 共用的宿主探测
+
+Gentoo Linux 2.18、WSL2 x86_64、独立 Nix，无 `/etc/NIXOS`。将 `info` 和 `gc` 共用的 `os_pretty_name` 移入 `core.sh`，收窄 ShellCheck 豁免，清理过时编号。与 `4be9e31` 比较，加载后 `declare -f` 输出的 170 个函数定义逐字节相同。未改变命令分发、加载顺序和内核探测时机。
+
+- `core` 和 `repository` 分组 13 个脚本通过。首次在后台启动全量检查，Bash 继承忽略 SIGINT 的设置，导致引导中断用例返回 1 而非 130。用独立脚本复现后改在前台运行，未改引导或测试。`bash tests/run-all.sh` 和 `nix flake check --offline -L` 均通过 29 个脚本、1,115 项。ShellCheck 通过。Bash 3.2.57 的核心与操作测试共 93 项通过。
+- 两架构默认激活包求值及 `nix flake check --offline --all-systems --no-build` 通过。x86_64 默认和本机选配均通过离线无链接构建和隔离工具检查。与 `4be9e31` 构建产物相比，`home-files` 一致，`home-path/bin` 仅 `roam` 链接变化。仓库外 `--help` 和 `info` 与原版输出一致。ARM64 仅求值，未激活或执行完整生命周期、模块构建矩阵。
+
 ## 2026-12-21 第六轮 6.2 与 6.3 复核
 
 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 2.35.2，无 `/etc/NIXOS`。复核 `b9ce7f9` 和 `ac1cdb2`。与 `6026497` 对照，原 28 个脚本分组和顺序保持一致，原有安全场景保留，生产改动限于 `usage()`。帮助补充非交互 EOF 全量更新、基线恢复、GC 删除后果和清理确认提示。未激活、未运行完整生命周期或模块构建矩阵，`flake.lock` 与本机选配摘要未变。

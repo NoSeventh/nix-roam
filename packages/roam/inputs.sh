@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Sourced by packages/roam.sh; globals are shared across command files.
-# shellcheck disable=SC2034,SC2154  # kernel is initialized by core.sh
 # 列出 flake.lock 顶层输入供选择（菜单走 stderr，选定的输入名走 stdout，空输出=全部）。
 # EOF / 无 jq / 无 flake.lock 一律回落「全部」（默认全选）；无效输入则中止。
 choose_inputs() {
