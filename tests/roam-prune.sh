@@ -4,6 +4,8 @@
 set -euo pipefail
 repo="${ROAM_TEST_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
 cli="$repo/packages/roam.sh"
+# shellcheck source=/dev/null
+source "$repo/tests/fixture-helpers.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 trap 'echo "roam-prune: failed at line $LINENO" >&2' ERR
@@ -15,17 +17,14 @@ root="$XDG_STATE_HOME/nix-roam"
 tx="$root/transactions"
 mkdir "$HOME" tools "$ROAM_LIB_DIR"
 # Simulate mountinfo and, in root-only build sandboxes, a regular caller.
-for file in "$repo"/packages/roam/*.sh; do
-  # shellcheck disable=SC2016
-  sed -e "s|/proc/self/mountinfo|$work/mountinfo|g" -e 's/"$EUID" != 0/1 != 0/' \
-    "$file" > "$ROAM_LIB_DIR/${file##*/}"
-done
+fixture_copy_roam_lib "$repo" "$ROAM_LIB_DIR" --non-root --mountinfo "$work/mountinfo"
 echo '1 0 1:0 / / rw - rootfs rootfs rw' > mountinfo
 export REAL_UNLINK
 REAL_UNLINK="$(command -v unlink)"
-printf '#!%s\necho 1800000000\n' "$BASH" > tools/date
-printf '#!%s\n' "$BASH" > tools/unlink
-cat >> tools/unlink <<'STUB'
+fixture_stub tools/date <<'STUB'
+echo 1800000000
+STUB
+fixture_stub tools/unlink <<'STUB'
 set -eu
 test "$PWD" = "$XDG_STATE_HOME/nix-roam"
 test -d transactions/writer.lock
@@ -36,11 +35,7 @@ case "${INJECT:-}" in
 esac
 exec "$REAL_UNLINK" "$@"
 STUB
-for tool in nix sudo sshfs git curl; do
-  # shellcheck disable=SC2016  # Expanded in the stub.
-  printf '#!%s\ntouch "$HOME/forbidden"\nexit 88\n' "$BASH" > "tools/$tool"
-done
-chmod +x tools/*
+fixture_stub_forbidden "$work/tools" "$HOME/forbidden" 88 nix sudo sshfs git curl
 export PATH="$work/tools:$PATH"
 count=0
 secret="private$RANDOM$RANDOM"
@@ -48,12 +43,7 @@ run() {
   local rc=0 expected="$1" msg="$2"
   shift 2
   bash "$cli" prune "$@" > report 2>&1 || rc=$?
-  if grep -qF "$secret" report || [ -e "$HOME/forbidden" ]; then exit 1; fi
-  if [ "$rc" != "$expected" ] || ! grep -qF -- "$msg" report; then
-    cat report >&2
-    echo "expected $expected $msg for $*" >&2
-    exit 1
-  fi
+  fixture_assert_report report "$expected" "$rc" "$msg" "$secret" "$HOME/forbidden" || exit 1
   count=$((count+1))
 }
 run 0 '只读预览' --help </dev/null

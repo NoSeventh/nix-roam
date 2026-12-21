@@ -4,6 +4,17 @@
 
 多系统时期的完整记录可在有提交历史的检出中用 `git show b393582:docs/VALIDATION.md` 查阅。旧版实现见 `d4e6df9`。主线从下方 2026-12-18 的迁移开始。
 
+## 2026-12-21 第六轮 6.2  测试公共设施精简
+
+Gentoo Linux 2.18、WSL2 x86_64、独立单用户 Nix 2.35.2，无 `/etc/NIXOS`。本次仅修改 `tests/` 与本记录，未改动生产代码、软件包、模块选配、`flake.lock`、工作流或钩子，未激活或修改真实 HOME。
+
+- 新增仅定义函数的公共库 [fixture-helpers.sh](../tests/fixture-helpers.sh)（`fixture_*` 前缀，source 时无文件、环境、工作目录、Shell 选项、umask、trap 与输出副作用，Bash 3.2 兼容，无 `eval`），在 [scheduler.sh](../tests/scheduler.sh) 的 `other_scripts` 登记。
+- 复用公共函数精简 7 个测试脚本：[roam-prune.sh](../tests/roam-prune.sh)、[roam-snapshots.sh](../tests/roam-snapshots.sh)、[roam-history.sh](../tests/roam-history.sh)、[roam-safety.sh](../tests/roam-safety.sh)、[roam-uninstall.sh](../tests/roam-uninstall.sh)、[roam-restore.sh](../tests/roam-restore.sh)、[host-audit.sh](../tests/host-audit.sh)。显式保留各测试的 EUID、mountinfo、store、宿主 PATH、中文/空格路径及只读边界差异。
+- 新增轻量自测 [fixture-helpers-test.sh](../tests/fixture-helpers-test.sh)（10 项），登记至 [suite.sh](../tests/suite.sh) 与 [scheduler.sh](../tests/scheduler.sh) 的 `repository` 分组。原有 28 个测试脚本顺序、分组与 1,079 项断言全部保留，现为 29 个脚本共 1,089 项。
+- 首次 `nix flake check path:./.` 暴露 `fixture_init_repo` 用 `cp` 保留了 `/nix/store` 的只读权限导致 `roam-restore.sh` 写 `flake.lock` 失败；已改为 `cat >` 生成可写副本（`fixture_copy_roam_lib` 无替换分支同步处理）并补只读源回归断言。同时修复自测中 3 条 ShellCheck info 提示。
+- `bash tests/run-all.sh --group safety --group lifecycle --group repository --timings` 通过（18 脚本、74.857 秒）。`nix flake check path:./.` 全量通过（含 `shellcheck-scripts` 与沙箱内全部 29 个脚本 / 1,089 项）。独立运行 `fixture-helpers-test.sh`、`roam-prune.sh`、`roam-safety.sh` 及 `bash -n`、`git diff --check` 均通过。
+- 注：本机交互 shell 中 `~/.nix-profile/bin/bash` 为指向 `/nix/store` 的符号链接，直接用其运行 `roam-operations.sh` 时，原有 `BAD_PATH="$BASH"` 用例与解析后的 store 路径不匹配；以 `/usr/bin/bash` 运行通过 72 项，Nix 沙箱内亦全过，本次未改动该既有脚本。
+
 ## 2026-12-21 第六轮 6.1  调度复核与兼容性修正
 
 Gentoo Linux 2.18、WSL2 x86_64、独立单用户 Nix 2.35.2，无 `/etc/NIXOS`。复核 `20aa511`，从 `1ac9fc4` 的两个入口独立还原原有 27 个脚本及执行顺序，确认只在末尾增加 `scheduler.sh`。本次只修改测试及文档，未激活、变更生产配置或运行集成矩阵。本机选配和 `flake.lock` 摘要不变。

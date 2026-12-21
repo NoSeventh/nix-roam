@@ -3,6 +3,8 @@
 set -euo pipefail
 repo="${ROAM_TEST_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
 cli="$repo/packages/roam.sh"
+# shellcheck source=/dev/null
+source "$repo/tests/fixture-helpers.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 trap 'echo "roam-history: failed at line $LINENO" >&2' ERR
@@ -11,31 +13,24 @@ export HOME="$work/home" XDG_STATE_HOME="$work/home/state" ROAM_LIB_DIR="$work/l
 unset ROAM_MNT_MOUNT_POINT ROAM_MNT_STATE_DIR
 cd "$work"
 mkdir "$HOME" lib tools repo
-for script in "$repo"/packages/roam/*.sh; do
-  # shellcheck disable=SC2016
-  sed 's/"$EUID" != 0/1 != 0/' "$script" > "lib/${script##*/}"
-done
+fixture_copy_roam_lib "$repo" "$ROAM_LIB_DIR" --non-root
 export REAL_DATE REAL_UNLINK
 REAL_DATE="$(command -v date)"
 REAL_UNLINK="$(command -v unlink)"
-printf '#!%s\n' "$BASH" > tools/date
-cat >> tools/date <<'STUB'
+fixture_stub tools/date <<'STUB'
 if [ "$*" = +%s ]; then echo 1767225600; else exec "$REAL_DATE" "$@"; fi
 STUB
-printf '#!%s\n' "$BASH" > tools/unlink
-cat >> tools/unlink <<'STUB'
+fixture_stub tools/unlink <<'STUB'
 test -d "$XDG_STATE_HOME/nix-roam/transactions/writer.lock" || exit 91
 if [ "${STOP:-}" = "$1" ]; then exit 92; fi
 exec "$REAL_UNLINK" "$@"
 STUB
 # The Nix check has no host findmnt. Keep unrelated mount warnings out
 # of the history-only reminder count and isolate the SSHFS status probe.
-printf '#!%s\n' "$BASH" > tools/findmnt
-cat >> tools/findmnt <<'STUB'
+fixture_stub tools/findmnt <<'STUB'
 [ "$*" = '-rn --nocanonicalize --output TARGET,FSTYPE' ] || exit 92
 echo '/ ext4'
 STUB
-chmod +x tools/*
 export PATH="$work/tools:$PATH"
 root="$XDG_STATE_HOME/nix-roam"
 tx="$root/transactions"
@@ -48,12 +43,7 @@ run() {
   local expected="$1" msg="$2" rc=0
   shift 2
   bash "$cli" "$@" > report 2>&1 || rc=$?
-  if grep -qF "$secret" report; then exit 1; fi
-  if [ "$rc" != "$expected" ] || ! grep -qF -- "$msg" report; then
-    cat report >&2
-    echo "expected $expected $msg for $*" >&2
-    exit 1
-  fi
+  fixture_assert_report report "$expected" "$rc" "$msg" "$secret" || exit 1
   count=$((count+1))
 }
 run 0 '候选恢复记录 0' prune --transactions --list
@@ -64,10 +54,7 @@ run 1 '不能混用' prune --migrations --snapshots
 run 1 '不能混用' prune --transactions --migrations
 run 1 '实际清理' prune --transactions --list --yes
 run 1 '实际清理' prune --migrations --dry-run --yes
-cp "$repo/flake.nix" "$repo/flake.lock" repo/
-jq --arg name "$(id -un)" '.username=$name' "$repo/meta.json" > repo/meta.json
-mkdir repo/modules
-cp "$repo/modules/registry.json" repo/modules/
+fixture_init_repo "$repo" "$work/repo" --with-modules --current-user
 for n in 1 2; do
   echo "$secret$n" > "$HOME/.bashrc"
   id="$(cd repo && bash "$cli" backup)"

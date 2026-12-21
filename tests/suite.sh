@@ -37,6 +37,7 @@ safety host-secrets.sh
 safety host-concurrency.sh
 modules module-registry.sh
 repository scheduler.sh
+repository fixture-helpers-test.sh
 PLAN
 }
 

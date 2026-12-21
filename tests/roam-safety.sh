@@ -3,6 +3,8 @@
 set -euo pipefail
 repo="${ROAM_TEST_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
 cli="$repo/packages/roam.sh"
+# shellcheck source=/dev/null
+source "$repo/tests/fixture-helpers.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 trap 'echo "roam-safety: failed at line $LINENO" >&2' ERR
@@ -21,32 +23,22 @@ tree="$prefix-home-manager-files"
 manifest="$prefix-profile/manifest.json"
 token="$HOME/.config/nix/github-access-tokens.conf"
 mkdir -p "$HOME" tools "$ROAM_LIB_DIR"
-for file in "$repo"/packages/roam/*.sh; do
-  sed "s|/nix/store/|$work/store/|g" "$file" > "$ROAM_LIB_DIR/${file##*/}"
-done
-for tool in nix nix-env git sudo curl ssh ssh-keygen sshfs nh home-manager mountpoint mktemp; do
-  printf '#!%s\ntouch forbidden\nexit 91\n' "$BASH" > "tools/$tool"
-done
-printf '#!%s\n' "$BASH" > tools/findmnt
-cat >> tools/findmnt <<'STUB'
+# Preserve the real EUID check in safety diagnostics.
+fixture_copy_roam_lib "$repo" "$ROAM_LIB_DIR" --store "$work/store"
+fixture_stub_forbidden "$work/tools" "$work/forbidden" 91 \
+  nix nix-env git sudo curl ssh ssh-keygen sshfs nh home-manager mountpoint mktemp
+fixture_stub tools/findmnt <<'STUB'
 [ "$*" = '-rn --nocanonicalize --output TARGET,FSTYPE' ] || exit 92
 echo '/ ext4'
 if [ -n "${MOUNT:-}" ]; then echo "$HOME/mnt/juno $MOUNT"; fi
 STUB
-chmod +x tools/*
 count=0
 canary="private$RANDOM$RANDOM"
 check() {
   local rc=0 expected="$1" message="$2"
   shift 2
   PATH="$work/tools:$PATH" bash "$cli" doctor --safety "$@" > report 2>&1 || rc=$?
-  test ! -e forbidden
-  if grep -qF "$canary" report; then echo 'private fixture disclosed' >&2; exit 1; fi
-  if [ "$rc" != "$expected" ] || ! grep -qF -- "$message" report; then
-    cat report >&2
-    echo "expected $expected $message" >&2
-    exit 1
-  fi
+  fixture_assert_report report "$expected" "$rc" "$message" "$canary" "$work/forbidden" || exit 1
   count=$((count+1))
 }
 check 0 '0 项失败 / 0 项提醒'

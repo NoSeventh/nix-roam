@@ -3,6 +3,8 @@
 set -euo pipefail
 repo="${ROAM_TEST_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
 cli="$repo/packages/roam.sh"
+# shellcheck source=/dev/null
+source "$repo/tests/fixture-helpers.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 trap 'echo "roam-snapshots: failed at line $LINENO" >&2' ERR
@@ -10,29 +12,23 @@ umask 077
 export HOME="$work/home" TZ=UTC0 LC_ALL=C ROAM_LIB_DIR="$work/lib"
 cd "$work"
 mkdir tools "$HOME" "$ROAM_LIB_DIR"
-for script in "$repo"/packages/roam/*.sh; do
-  # shellcheck disable=SC2016  # Exercise the non-root path in build sandboxes.
-  sed 's/"$EUID" != 0/1 != 0/' "$script" > "$ROAM_LIB_DIR/${script##*/}"
-done
+# Exercise the non-root path in root-only build sandboxes.
+fixture_copy_roam_lib "$repo" "$ROAM_LIB_DIR" --non-root
 # A fixed clock also tests the strict cutoff at exactly 90 days.
 export REAL_DATE REAL_UNLINK
 REAL_DATE="$(command -v date)"
 REAL_UNLINK="$(command -v unlink)"
-printf '#!%s\n' "$BASH" > tools/date
-cat >> tools/date <<'STUB'
+fixture_stub tools/date <<'STUB'
 if [ "$*" = +%s ]; then echo 1767225600; else exec "$REAL_DATE" "$@"; fi
 STUB
-printf '#!%s\n' "$BASH" > tools/unlink
-cat >> tools/unlink <<'STUB'
+fixture_stub tools/unlink <<'STUB'
 [[ "$PWD" = "$XDG_STATE_HOME/nix-roam/transactions/prune-"* ]] || exit 91
 test -d "$XDG_STATE_HOME/nix-roam/transactions/writer.lock" || exit 92
 if [ "${FAIL:-}" = remove ]; then exit 93; fi
 exec "$REAL_UNLINK" "$@"
 STUB
-chmod +x tools/*
 export PATH="$work/tools:$PATH"
-host="$(uname -m)-linux"
-if [ "$host" = arm64-linux ]; then host=aarch64-linux; fi
+host="$(fixture_host_target)"
 count=0
 secret="canary$RANDOM$RANDOM"
 # shellcheck source=/dev/null
@@ -48,15 +44,10 @@ run() {
   local expected="$1" msg="$2" rc=0
   shift 2
   bash "$cli" prune --snapshots "$@" > report 2>&1 || rc=$?
-  if grep -qF "$secret" report; then exit 1; fi
-  if [ "$rc" != "$expected" ] || ! grep -qF -- "$msg" report; then
-    cat report >&2
-    echo "expected $expected $msg for $*" >&2
-    exit 1
-  fi
+  fixture_assert_report report "$expected" "$rc" "$msg" "$secret" || exit 1
   count=$((count+1))
 }
-checksum() { sha256sum < "$1.json" | cut -d' ' -f1 > "$1.sha256"; }
+checksum() { fixture_write_sha256 "$1.json" "$1.sha256"; }
 make_snapshot() {
   local dir="$snaps/$1" created digest
   mkdir -p "$dir/files"

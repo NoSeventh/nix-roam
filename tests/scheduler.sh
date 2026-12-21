@@ -38,11 +38,13 @@ safety host-secrets.sh
 safety host-concurrency.sh
 modules module-registry.sh
 repository scheduler.sh
+repository fixture-helpers-test.sh
 EOF
 )
 # tests/ 中不由 run-all.sh 调度的脚本：供 source 的库、独立集成入口和入口自身。
 other_scripts=$(cat <<'EOF'
 file-audit.sh
+fixture-helpers.sh
 helpers.sh
 lifecycle-cases.sh
 lifecycle.sh

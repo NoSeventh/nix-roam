@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo="${ROAM_TEST_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
+# shellcheck source=/dev/null
+source "$repo/tests/fixture-helpers.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 trap 'echo "host-audit: failed at line $LINENO" >&2' ERR
@@ -8,14 +10,11 @@ export HOME="$work/home" XDG_STATE_HOME="$work/home/.state" LC_ALL=C
 # shellcheck source=/dev/null
 source "$repo/tests/file-audit.sh"
 root="$XDG_STATE_HOME/nix-roam"
-mkdir -p "$HOME"/{.gnupg,.config/unrelated,.ssh,.local/bin,Documents,Projects,checkout/modules} "$root"
+mkdir -p "$HOME"/{.gnupg,.config/unrelated,.ssh,.local/bin,Documents,Projects} "$root"
 chmod 700 "$root"
+fixture_init_repo "$repo" "$HOME/checkout" --with-modules --current-user --home "$HOME"
 cd "$HOME/checkout"
-cp "$repo"/flake.{nix,lock} .
-cp "$repo/modules/registry.json" modules/
-jq --arg user "$(id -un)" --arg home "$HOME" '.username=$user|.homeDirectory=$home' "$repo/meta.json" > meta.json
-host="$(uname -m)-linux"
-if [ "$host" = arm64-linux ]; then host=aarch64-linux; fi
+host="$(fixture_host_target)"
 file="local.$host.json"
 echo '{"modules":[]}' > "$file"
 for name in .gnupg/key .config/unrelated/options .ssh/known_hosts .ssh/authorized_keys .local/bin/tool \

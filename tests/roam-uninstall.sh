@@ -2,6 +2,8 @@
 # A disposable store and profile. Production has no test-only store override.
 set -euo pipefail
 repo="${ROAM_TEST_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
+# shellcheck source=/dev/null
+source "$repo/tests/fixture-helpers.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 trap 'echo "roam-uninstall: failed at line $LINENO" >&2' ERR
@@ -18,17 +20,11 @@ pkg="$prefix-path"
 tree="$prefix-files"
 mkdir -p "$HOME/.config/test" "$HOME/.config/fish" "$work/repo" "$pkg/bin" "$gen" "$tree/.config/test" \
   "$profiles/other" "${current%/*}" "$work/tools"
+fixture_init_repo "$repo" "$work/repo" --stub-flake --current-user --home "$HOME"
 cd "$work/repo"
-touch flake.nix flake.lock
-jq --arg user "$(id -un)" --arg home "$HOME" '.username=$user | .homeDirectory=$home' "$repo/meta.json" > meta.json
 cli="$repo/packages/roam.sh"
 export ROAM_LIB_DIR="$work/lib"
-mkdir "$ROAM_LIB_DIR"
-for script in "$repo"/packages/roam/*.sh; do
-  # shellcheck disable=SC2016  # Match the literal EUID guard in the test copy.
-  sed -e "s|/nix/store/|$store/|g" -e "s|/usr/sbin:/usr/bin:/sbin:/bin|$work/tools|g" \
-    -e 's/"$EUID" != 0/1 != 0/' "$script" > "$ROAM_LIB_DIR/${script##*/}"
-done
+fixture_copy_roam_lib "$repo" "$ROAM_LIB_DIR" --non-root --store "$store" --host-path "$work/tools"
 ln -s "$BASH" "$work/tools/bash"
 ln -s "$(command -v env)" "$work/tools/env"
 ln -s "$BASH" "$pkg/bin/roam"
@@ -41,14 +37,12 @@ echo git > "$HOME/.gitconfig"
 echo editor > "$HOME/.config/test/file"
 echo private > "$HOME/unrelated"
 echo '#before' > "$HOME/.zshrc"
-printf '#!%s\n' "$BASH" > "$pkg/bin/findmnt"
-cat >> "$pkg/bin/findmnt" <<'STUB'
+fixture_stub "$pkg/bin/findmnt" <<'STUB'
 [ "$*" = '-rn --nocanonicalize --output TARGET' ] || exit 1
 echo /
 if [ "${FAIL:-}" = mounted ]; then echo "$HOME/mnt/juno"; fi
 STUB
-printf '#!%s\n' "$BASH" > "$pkg/bin/nix"
-cat >> "$pkg/bin/nix" <<'STUB'
+fixture_stub "$pkg/bin/nix" <<'STUB'
 if [ "$*" = --version ]; then exit 0; fi
 [ "$*" = "--extra-experimental-features nix-command flakes profile remove --offline --profile $XDG_STATE_HOME/nix/profiles/profile home-manager-path" ] || exit 83
 echo remove >> "$HOME/trace"
@@ -64,21 +58,17 @@ if [ "${FAIL:-}" = after ]; then exit 73; fi
 STUB
 export REAL_MV
 REAL_MV="$(command -v mv)"
-printf '#!%s\n' "$BASH" > "$pkg/bin/mv"
-cat >> "$pkg/bin/mv" <<'STUB'
+fixture_stub "$pkg/bin/mv" <<'STUB'
 if [ "${FAIL:-}" = snapshot ] && [[ "${!#}" = */snapshots/* ]]; then exit 75; fi
 if [ "${FAIL:-}" = archive ] && [[ "${!#}" = */uninstall-complete.*/record ]]; then exit 76; fi
 exec "$REAL_MV" "$@"
 STUB
-chmod +x "$pkg/bin/mv"
 export REAL_UNLINK
 REAL_UNLINK="$(command -v unlink)"
-printf '#!%s\n' "$BASH" > "$pkg/bin/unlink"
-cat >> "$pkg/bin/unlink" <<'STUB'
+fixture_stub "$pkg/bin/unlink" <<'STUB'
 "$REAL_UNLINK" "$@" || exit 1
 if [ "${FAIL:-}" = link ] && [ "${!#}" = "$HOME/.bashrc" ]; then exit 74; fi
 STUB
-chmod +x "$pkg/bin/"{findmnt,nix,unlink}
 count=0
 run() {
   local rc=0 expected="$1" out
@@ -204,7 +194,7 @@ printf '#!%s\ntouch %q\n' "$BASH" "$HOME/ran" > "$work/former/activate"
 chmod +x "$work/former/activate"
 ln -s "$work/former" "$profiles/home-manager-3-link"
 jq --arg prev "$work/former" '.generation=$prev' "$work/base" > "$manifest"
-sha256sum < "$manifest" | cut -d' ' -f1 > "$state/baseline/manifest.sha256"
+fixture_write_sha256 "$manifest" "$state/baseline/manifest.sha256"
 jq --arg prev "$work/former" --arg hash "$(cat "$state/baseline/manifest.sha256")" \
   '.previousGeneration=$prev | .manifestSha256=$hash' "$work/record" > "$state/installation.json"
 if bash "$cli" uninstall --yes > "$work/report" 2>&1; then exit 1; fi
@@ -212,7 +202,7 @@ grep -q 'roam rollback 3' "$work/report"
 test ! -e "$HOME/ran"
 count=$((count+1))
 cp "$work/base" "$manifest"
-sha256sum < "$manifest" | cut -d' ' -f1 > "$state/baseline/manifest.sha256"
+fixture_write_sha256 "$manifest" "$state/baseline/manifest.sha256"
 cp "$work/record" "$state/installation.json"
 test -L "$HOME/.bashrc"
 FAIL=snapshot run 75 --yes
@@ -220,8 +210,9 @@ test ! -e "$HOME/trace"
 test ! -e "$pending"
 test -L "$HOME/.bashrc"
 for program in nix-collect-garbage sshfs findmnt nix; do
-  printf '#!%s\nexit 97\n' "$BASH" > "$work/tools/$program"
-  chmod +x "$work/tools/$program"
+  fixture_stub "$work/tools/$program" <<'STUB'
+exit 97
+STUB
 done
 # Pause the real command just before the simulated profile removal.
 mkfifo "$work/ready" "$work/release"

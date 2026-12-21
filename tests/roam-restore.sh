@@ -2,6 +2,8 @@
 # Real CLI, private state, separate fake user and checkout. No Nix calls.
 set -euo pipefail
 repo="${ROAM_TEST_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
+# shellcheck source=/dev/null
+source "$repo/tests/fixture-helpers.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 trap 'echo "roam-restore: failed at line $LINENO" >&2' ERR
@@ -10,14 +12,10 @@ state="$XDG_STATE_HOME/nix-roam"
 tx="$state/transactions"
 pending="$tx/restore.pending"
 cli="$repo/packages/roam.sh"
-mkdir -p "$HOME/.ssh" "$work/repo/modules" "$work/bin"
-cp "$repo/flake.nix" "$work/repo/"
-cat "$repo/flake.lock" > "$work/repo/flake.lock"
-cp "$repo/modules/registry.json" "$work/repo/modules/"
+mkdir -p "$HOME/.ssh" "$work/bin"
+fixture_init_repo "$repo" "$work/repo" --with-modules --current-user
 cd "$work/repo"
-jq --arg name "$(id -un)" '.username=$name' "$repo/meta.json" > meta.json
-host="$(uname -m)-linux"
-if [ "$host" = arm64-linux ]; then host=aarch64-linux; fi
+host="$(fixture_host_target)"
 file="local.$host.json"
 printf '{"layout":"scenarios-v1","host":"%s","modules":["rust"]}\n' "$host" > "$file"
 cp "$file" "$work/selection"
@@ -92,8 +90,7 @@ run 0 restore "$id" --replace .profile --yes
 # Simulate an I/O error on the second rename. No hooks inside production code.
 export REAL_MV
 REAL_MV="$(command -v mv)"
-printf '#!%s\n' "$BASH" > "$work/bin/mv"
-cat >> "$work/bin/mv" <<'STUB'
+fixture_stub "$work/bin/mv" <<'STUB'
 if [ "${FAIL:-}" = backup ] && [[ "${!#}" = */snapshots/* ]]; then exit 74; fi
 if [ "${FAIL:-}" = archive ] && [[ "${!#}" = */restore-*.*/record ]]; then exit 71; fi
 if [ "${!#}" = ./.profile ]; then
@@ -105,7 +102,6 @@ if [ "${!#}" = ./.profile ]; then
 fi
 exec "$REAL_MV" "$@"
 STUB
-chmod +x "$work/bin/mv"
 export PATH="$work/bin:$PATH"
 rm "$HOME/.bashrc" "$HOME/.profile" "$file"
 FAIL=backup run 74 restore "$id" --yes
@@ -119,13 +115,13 @@ before="$(snapshots)"
 run 1 backup
 run 1 module enable go
 # Prevent any real activation, even if a guard regresses.
-printf '#!%s\nexit 77\n' "$BASH" > "$work/bin/nh"
-printf '#!%s\n' "$BASH" > "$work/bin/home-manager"
-cat >> "$work/bin/home-manager" <<'STUB'
+fixture_stub "$work/bin/nh" <<'STUB'
+exit 77
+STUB
+fixture_stub "$work/bin/home-manager" <<'STUB'
 echo "2026-12-20 00:10 : id 2 -> $HOME/current (current)"
 echo "2026-12-20 00:00 : id 1 -> $HOME/older"
 STUB
-chmod +x "$work/bin/nh" "$work/bin/home-manager"
 run 1 switch
 [[ "$out" = *未完成的恢复* ]]
 run 1 rollback 1 --yes
