@@ -108,12 +108,12 @@ esac
 EOF
 stub "$work/hm" <<'EOF'
 echo "hm $*" >> "$TRACE"
-[ ! -f "$HOME/.bashrc" ]
+[ ! -f "$HOME/.profile" ]
 case "${FAIL_AT:-}" in
   switch) exit 43 ;;
   HUP|INT|TERM) kill -s "$FAIL_AT" "$PPID"; exit 1 ;;
   occupied)
-    echo new > "$HOME/.bashrc"
+    echo new > "$HOME/.ssh/config"
     ln -s missing "$HOME/.profile"
     exit 44 ;;
 esac
@@ -148,7 +148,8 @@ source "$repo/tests/file-audit.sh"
 audit_begin "$work"
 run_case 0 "$entry" --check
 audit_end preflight
-[[ "$output" == *WSL2*local.x86_64-linux.json*".bashrc"* ]]
+[[ "$output" == *WSL2*local.x86_64-linux.json*".profile"* ]]
+[[ "$output" != *"待备份      $HOME/.bashrc"* ]]
 [ ! -s "$TRACE" ]
 ARCH=aarch64 run_case 0 "$entry" --check aarch64-linux
 [[ "$output" == *aarch64-linux*默认* ]]
@@ -338,7 +339,9 @@ for pair in HUP:129 INT:130 TERM:143; do
   FAIL_AT="${pair%:*}" run_case "${pair#*:}" "$entry"
   test ! -e "$state/installation.json"
   test ! -e "$state/transactions/writer.lock"
-  for f in .bashrc .profile .ssh/config; do
+  grep -qx original "$HOME/.bashrc"
+  test ! -e "$HOME/.bashrc.bak-stamp"
+  for f in .profile .ssh/config; do
     grep -qx original "$HOME/$f"
     test ! -e "$HOME/$f.bak-stamp"
   done
@@ -352,13 +355,14 @@ for f in .bashrc .profile .ssh/config; do
   [ ! -e "$HOME/$f.bak-stamp" ]
 done
 FAIL_AT=occupied run_case 44 "$entry"
-grep -qx new "$HOME/.bashrc"
+grep -qx original "$HOME/.bashrc"
+[ ! -e "$HOME/.bashrc.bak-stamp" ]
 [ -L "$HOME/.profile" ]
 grep -qx original "$HOME/.profile.bak-stamp"
-grep -qx original "$HOME/.ssh/config"
-grep -qx original "$HOME/.bashrc.bak-stamp"
+grep -qx new "$HOME/.ssh/config"
+grep -qx original "$HOME/.ssh/config.bak-stamp"
 unset ORIGINAL
-rm "$HOME/.bashrc"
+rm "$HOME/.ssh/config"
 FAIL_AT=login run_case 1 "$entry"
 jq -e '.origin=="baseline" and .reference=="baseline"' "$state/installation.json" >/dev/null
 cp "$state/installation.json" "$work/installation-copy"

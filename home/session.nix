@@ -28,19 +28,22 @@ in
       . "${orderPath}"
     fi
   '';
-  # 本机交互式扩展口：不托管、不创建、不覆盖，仅在普通可读文件存在时加载。
-  # 放在所有托管片段（含环境变量、PATH 排序、别名、补全、mnt 和 starship）之后，
-  # 方便 nvm/fnm/conda 或本机临时覆盖使用。
-  programs.bash.initExtra = lib.mkOrder 2000 ''
-    if [ -n "''${HOME:-}" ] && [ -f "$HOME/.bashrc.local" ] && [ -r "$HOME/.bashrc.local" ]; then
-      . "$HOME/.bashrc.local"
-    fi
+  # ~/.bashrc 留给本机自由维护：保留 programs.bash 生成内容（含补全、别名、starship 和模块钩子），
+  # 重定向到 ~/.config/nix-roam/bashrc，再由激活脚本在 ~/.bashrc 末尾幂等追加守卫加载段。
+  # ~/.profile 与 ~/.bash_profile 仍由 HM 托管，确保登录 shell 稳定加载 hm-session-vars.sh 与 PATH 排序。
+  home.file.".bashrc".enable = lib.mkForce false;
+  xdg.configFile."nix-roam/bashrc".source = config.home.file.".bashrc".source;
+
+  # 放在 linkGeneration 之后，确保从旧版软链 .bashrc 升级时 HM 先拆掉旧软链，
+  # 再由加载脚本安全创建普通文件或原地追加守卫段。
+  home.activation.loadHMVarsInBash = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    ${pkgs.bash}/bin/bash ${./session-loader.bash} bash
   '';
 
   # 非 bash 登录 shell 的会话环境兜底：
   # 不启用 programs.zsh / programs.fish、不接管 rc 文件，只在每次激活时幂等地追加带守卫的
   # 加载段（不改其余内容；不需要时删掉该段即可退出）。bash 登录链（.profile/.bash_profile）
-  # 由 HM 自管，不经过这里。
+  # 仍由 HM 自管，交互入口 ~/.bashrc 同样走守卫加载段（不接管原文件）。
   # zsh 与 fish 均按「实际使用」门控：登录 shell 是它、或其 rc 文件已存在才追加 ——
   # 不为没用到的 shell 凭空创建文件，bash-only 机器激活后不留痕。
   # zsh 可直接 source POSIX 语法的 hm-session-vars.sh；fish 不行 —— 装了 bass 则完整加载，

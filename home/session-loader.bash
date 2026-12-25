@@ -4,6 +4,7 @@
 set -eu
 umask 077
 case "$1" in
+  bash) file="$HOME/.bashrc" ;;
   zsh) file="$HOME/.zshrc" ;;
   fish) file="$HOME/.config/fish/config.fish" ;;
   *) exit 2 ;;
@@ -18,18 +19,36 @@ if [ -L "$file" ]; then skip "$1"; fi
 if [ -e "$file" ]; then
   [ -f "$file" ] && [ -O "$file" ] && [ -r "$file" ] && [ -w "$file" ] &&
     [ "$(stat -c %h "$file")" = 1 ] || skip "$1"
-  if grep -qF 'hm-session-vars.sh' "$file"; then exit 0; else
+  if [ "$1" = bash ]; then
+    if grep -qF 'nix-roam/bashrc' "$file"; then exit 0; else
+      [ "$?" = 1 ] || skip "$1"
+    fi
+    if grep -qFx '# >>> nix-roam session >>>' "$file"; then exit 0; else
+      [ "$?" = 1 ] || skip "$1"
+    fi
+  elif grep -qF 'hm-session-vars.sh' "$file"; then exit 0; else
     [ "$?" = 1 ] || skip "$1"
   fi
 else
-  [[ "${SHELL:-}" = *"$1" ]] || exit 0
+  if [ "$1" != bash ]; then
+    [[ "${SHELL:-}" = *"$1" ]] || exit 0
+  fi
   mkdir -p "${file%/*}" || skip "$1"
   set -C
   : > "$file" || skip "$1"
 fi
 
 # Keep literal bytes in sync with the uninstall matcher.
-if [ "$1" = zsh ]; then
+if [ "$1" = bash ]; then
+  cat >> "$file" <<'BASHRC' || skip "$1"
+
+# >>> nix-roam session >>>
+if [ -f "$HOME/.config/nix-roam/bashrc" ] && [ -r "$HOME/.config/nix-roam/bashrc" ]; then
+  . "$HOME/.config/nix-roam/bashrc"
+fi
+# <<< nix-roam session <<<
+BASHRC
+elif [ "$1" = zsh ]; then
   cat >> "$file" <<'ZSH' || skip "$1"
 
 # >>> nix-roam session >>>

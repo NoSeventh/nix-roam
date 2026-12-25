@@ -107,8 +107,13 @@ uninstall_check() {
 # Refuse duplicates, partial markers, binary input and locally edited blocks.
 # shellcheck disable=SC2016  # These are literal fragments of the rc files.
 uninstall_strip() {
-  local path="$1" dest="$HOME/$1" body header block
+  local path="$1" dest="$HOME/$1" body header block extra='nix-roam session|appended by nix-roam|hm-session-vars.sh'
   case "$path" in
+    .bashrc)
+      body='if [ -f "$HOME/.config/nix-roam/bashrc" ] && [ -r "$HOME/.config/nix-roam/bashrc" ]; then
+  . "$HOME/.config/nix-roam/bashrc"
+fi'
+      extra="$extra|nix-roam/bashrc" ;;
     .zshrc)
       header='# Home Manager session variables (appended by nix-roam; safe to remove)'
       body='if [ -f "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" ]; then
@@ -125,13 +130,15 @@ end' ;;
   esac
   case "$(life_loader "$dest")" in
     marked) block=$'\n# >>> nix-roam session >>>\n'"$body"$'\n# <<< nix-roam session <<<\n' ;;
-    legacy) block=$'\n'"$header"$'\n'"$body"$'\n' ;;
+    legacy)
+      [ "$path" != .bashrc ] || return 1
+      block=$'\n'"$header"$'\n'"$body"$'\n' ;;
     *) return 1 ;;
   esac
   jq -Rsj 'select(index("\u0000")==null)' "$dest" | cmp -s - "$dest" || return 1
-  jq -Rsje --arg block "$block" '
+  jq -Rsje --arg block "$block" --arg extra "$extra" '
     select(contains($block)) | split($block) | select(length==2) | join("") |
-    select(test("nix-roam session|appended by nix-roam|hm-session-vars.sh")|not)' "$dest"
+    select(test($extra)|not)' "$dest"
 }
 
 uninstall_link() {
@@ -139,12 +146,12 @@ uninstall_link() {
 }
 
 # Restrict every pass (including resume) to the immutable tree plus previously
-# moved Git config and the two session loaders. Do not walk the user's HOME.
+# moved Git config and the session loaders. Do not walk the user's HOME.
 uninstall_files() {
   local phase="$1" path dest row blob mode digest expected action tmp kind item names loader
   local active=''
   names="$(cd "$tree" && find . \( -type f -o -type l \) -printf '%P\n')"
-  names="$(printf '%s\n' "$names" .gitconfig .zshrc .config/fish/config.fish | LC_ALL=C sort -u)"
+  names="$(printf '%s\n' "$names" .bashrc .gitconfig .zshrc .config/fish/config.fish | LC_ALL=C sort -u)"
   while IFS= read -r path; do
     [[ "$path" =~ ^[a-zA-Z0-9_./@+-]+$ && "$path" != *..* ]] || life_error '世代文件名异常'
     dest="$HOME/$path"
@@ -158,12 +165,13 @@ uninstall_files() {
     action=''
     if life_present "$tree/$path" && uninstall_link "$path"; then
       action="unlink"
-    elif [ "$path" = .zshrc ] || [ "$path" = .config/fish/config.fish ]; then
+    elif [ "$path" = .bashrc ] || [ "$path" = .zshrc ] || [ "$path" = .config/fish/config.fish ]; then
       expected="$(restore_current "$dest" "$path")"
       if [[ "$expected" = *:* && ( "$reference" != baseline || "$loader" = - ) ]] &&
           uninstall_strip "$path" >/dev/null; then
         action="strip:$expected"
-      elif life_present "$dest"; then echo "保留    $path（无可确认的完整加载段）"; fi
+      elif life_present "$dest"; then echo "保留    $path（无可确认的完整加载段）"
+      elif [ "$phase" != plan ]; then action=absent; fi
     elif life_present "$dest"; then
       echo "保留    $path（路径已由用户接管）"
     elif [ "$path" = .gitconfig ] || [ "$phase" != plan ]; then

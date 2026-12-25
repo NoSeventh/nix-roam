@@ -89,9 +89,41 @@ deny enable_flakes
 deny configure_github_token </dev/null
 test ! -e "$work/other/nix.conf"
 unlink "$HOME/.config/nix"
+loader="$repo/home/session-loader.bash"
+for kind in symlink hardlink fifo; do
+  case "$kind" in
+    symlink) ln -s "$work/other/file" "$HOME/.bashrc" ;;
+    hardlink) ln "$work/other/file" "$HOME/.bashrc" ;;
+    fifo) mkfifo "$HOME/.bashrc" ;;
+  esac
+  SHELL=/bin/zsh bash "$loader" bash 2>"$work/report"
+  eq "$(cat "$work/other/file")" keep
+  unlink "$HOME/.bashrc"
+done
+for _ in 1 2; do SHELL=/bin/zsh bash "$loader" bash >/dev/null; done
+eq "$(grep -c '^# >>> nix-roam session >>>' "$HOME/.bashrc")" 1
+eq "$(stat -c %a "$HOME/.bashrc")" 600
+# shellcheck disable=SC2016
+grep -qF '$HOME/.config/nix-roam/bashrc' "$HOME/.bashrc"
+count=$((count+1))
+printf '# native\n' > "$HOME/.bashrc"
+chmod 644 "$HOME/.bashrc"
+for _ in 1 2; do SHELL=/bin/bash bash "$loader" bash >/dev/null; done
+eq "$(head -n 1 "$HOME/.bashrc")" '# native'
+eq "$(grep -c '^# >>> nix-roam session >>>' "$HOME/.bashrc")" 1
+eq "$(stat -c %a "$HOME/.bashrc")" 644
+# shellcheck disable=SC2016
+printf '# custom\n. "$HOME/.config/nix-roam/bashrc"\n' > "$HOME/.bashrc"
+bash "$loader" bash >/dev/null
+eq "$(grep -c '^# >>> nix-roam session >>>' "$HOME/.bashrc")" 0
+count=$((count+1))
+printf '# broken\n# >>> nix-roam session >>>\n' > "$HOME/.bashrc"
+bash "$loader" bash >/dev/null
+eq "$(grep -c '^# >>> nix-roam session >>>' "$HOME/.bashrc")" 1
+unlink "$HOME/.bashrc"
+
 for shell in zsh fish; do
   if [ "$shell" = fish ]; then file="$HOME/.config/fish/config.fish"; else file="$HOME/.zshrc"; fi
-  loader="$repo/home/session-loader.bash"
   SHELL=/bin/bash bash "$loader" "$shell"
   test ! -e "$file"
   for kind in symlink hardlink fifo; do

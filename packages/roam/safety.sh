@@ -224,7 +224,7 @@ safety_backups() {
 
 safety_loaders() {
   local rel file
-  for rel in .zshrc .config/fish/config.fish; do
+  for rel in .bashrc .zshrc .config/fish/config.fish; do
     file="$HOME/$rel"
     if ! safety_try life_path "${file%/*}" || [ -L "$file" ]; then
       warn "$rel 经过链接，跳过加载段检查"
@@ -236,7 +236,7 @@ safety_loaders() {
         elif ! safety_try uninstall_strip "$rel"; then warn "$rel 加载段重复、残缺或被修改，卸载将保留"
         elif [ "$removed" = true ]; then warn "$rel 卸载后仍有加载段"
         else ok "$rel 加载段完整"; fi
-      elif grep -qF hm-session-vars.sh "$file"; then
+      elif grep -qF hm-session-vars.sh "$file" || { [ "$rel" = .bashrc ] && grep -qF nix-roam/bashrc "$file"; }; then
         warn "$rel 存在自定义会话加载，请自行核对"
       fi
     fi

@@ -70,7 +70,11 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   In Bash, preserve project prefixes, then put personal bins and the user
   profile before standard host directories via `home/session-path.bash`.
   Do not scan directories to load modules. Keep `~/.nix-profile/bin`
-  in PATH and retain the guarded zsh/fish session loaders without taking over
+  in PATH. Keep `~/.bashrc` free as a native file by redirecting
+  `programs.bash` output to `~/.config/nix-roam/bashrc` and appending a
+  guarded loader block after `linkGeneration` without overwriting user edits.
+  Keep `~/.profile` and `~/.bash_profile` managed for reliable login PATH.
+  Retain the guarded zsh/fish session loaders without taking over
   native rc files or creating rc files for unused shells.
 - `packages/cli-dev.nix` is the pure CLI package list. Configured CLI tools
   and operational aliases belong in `home/common.nix`. Import public Git and

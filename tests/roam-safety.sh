@@ -121,6 +121,12 @@ echo '# <<< nix-roam session <<<' >> "$HOME/.zshrc"
 cp "$HOME/.zshrc" "$HOME/.config/fish/config.fish"
 cat "$HOME/.zshrc" >> "$HOME/.config/fish/config.fish"
 check 0 'config.fish 加载段重复'
+cp "$HOME/.zshrc" "$HOME/.bashrc"
+check 0 '.bashrc 加载段重复、残缺或被修改'
+# shellcheck disable=SC2016
+printf '# custom\n. "$HOME/.config/nix-roam/bashrc"\n' > "$HOME/.bashrc"
+check 0 '.bashrc 存在自定义会话加载'
+unlink "$HOME/.bashrc"
 unlink "$HOME/.zshrc"
 unlink "$HOME/.config/fish/config.fish"
 mkdir -p "${current%/*}" "$profiles" "$gen" "$pkg/bin" "$tree" "${manifest%/*}"

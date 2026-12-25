@@ -113,7 +113,7 @@ g="$(readlink -f "$HOME/.local/state/home-manager/gcroots/current-home")"
 generation_paths "$g"
 audit_end bootstrap "${managed[@]}" "${nix_paths[@]}" . .local .local/state .local/state/home-manager .local/share .local/share/home-manager .local/share/home-manager/news-read-ids \
   .nix-defexpr .nix-defexpr/channels .nix-defexpr/channels_root \
-  .local/state/nix-roam '.local/state/nix-roam/*' .config/fish/config.fish .zshrc '.bashrc.bak-*' .config/nix/nix.conf.backup \
+  .local/state/nix-roam '.local/state/nix-roam/*' .bashrc .config/fish/config.fish .zshrc .config/nix/nix.conf.backup \
   '.profile.bak-*' '.gitconfig.bak-*' '.ssh/config.bak-*' .gitconfig .bash_profile.backup .config/git/config.backup
 active_logins
 src="$(nixcmd flake metadata --json path:./. | jq -er .path)"
@@ -143,18 +143,20 @@ base="$state/baseline"
 cp "$base/manifest.json" "$HOME/first"
 idx=$(jq -er '.files[]|select(.path==".config/nix/nix.conf")|.blob' "$base/manifest.json")
 grep -qx '#old-nix' "$base/files/$idx"
-grep -qx '#orig' "$HOME"/.bashrc.bak-*
+test ! -L "$HOME/.bashrc"
+test -L "$HOME/.config/nix-roam/bashrc"
+grep -qx '#orig' "$HOME/.bashrc"
 bash bootstrap/linux.sh </dev/null
 cmp "$HOME/first" "$base/manifest.json"
-for f in "$HOME/.zshrc" "$HOME/.config/fish/config.fish"; do
+for f in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.config/fish/config.fish"; do
   test "$(grep -c '# >>> nix-roam session >>>' "$f")" = 1
   test "$(grep -c '# <<< nix-roam session <<<' "$f")" = 1
 done
 # Exercise the installed command, not a sourced checkout library.
 roam restore baseline --dry-run
-if roam restore baseline --replace .bashrc --yes; then exit 1; fi
-test -L "$HOME/.bashrc"
-before="$(readlink "$HOME/.bashrc")"
+if roam restore baseline --replace .profile --yes; then exit 1; fi
+test -L "$HOME/.profile"
+before="$(readlink "$HOME/.profile")"
 file="local.$arch.json"
 printf '{"host":"%s","layout":"scenarios-v1","modules":[]}\n' "$arch" > "$file"
 echo '#recover' > "$HOME/.bash_login"
@@ -205,7 +207,7 @@ grep -q "引用 source  $id" /tmp/restore-refs
 grep -q "引用 pre-restore .* pre-restore " /tmp/restore-refs
 grep -qx '#recover' "$HOME/.bash_login"
 jq -e '.modules==[] and .layout=="scenarios-v1"' "$file" >/dev/null
-test "$(readlink "$HOME/.bashrc")" = "$before"
+test "$(readlink "$HOME/.profile")" = "$before"
 test "$(roam restore --list | wc -l)" = 3
 roam restore "$id" --yes
 # Seed an expired duplicate history in the isolated HOME. The retained
@@ -258,13 +260,14 @@ cp "$file" "$HOME/selection"
 audit_begin /tmp
 roam uninstall --dry-run
 roam uninstall </dev/null
-test -L "$HOME/.bashrc"
+test -L "$HOME/.profile"
+test -L "$HOME/.config/nix-roam/bashrc"
 test ! -e "$state/transactions/uninstall.pending"
 audit_end preview-and-decline
 audit_begin /tmp
 roam uninstall --yes
 hash -r
-audit_end uninstall "${managed[@]}" "${nix_paths[@]}" .config/fish/config.fish .zshrc \
+audit_end uninstall "${managed[@]}" "${nix_paths[@]}" .bashrc .config/fish/config.fish .zshrc \
   .gitconfig .local/state/nix-roam/snapshots '.local/state/nix-roam/snapshots/*' \
   .local/state/nix-roam/transactions '.local/state/nix-roam/transactions/uninstalled*'
 test ! -e "$HOME/.nix-profile/bin/roam"
@@ -289,6 +292,8 @@ printf 'export FIXTURE_RC=zsh\n#later\n' | cmp - "$HOME/.zshrc"
 printf 'set -gx FIXTURE_RC fish\n' | cmp - "$HOME/.config/fish/config.fish"
 grep -qx '#old-nix' "$HOME/.config/nix/nix.conf"
 grep -qx '#orig' "$HOME/.bashrc"
+test ! -e "$HOME/.config/nix-roam/bashrc" && test ! -L "$HOME/.config/nix-roam/bashrc"
+test "$(grep -c '# >>> nix-roam session >>>' "$HOME/.bashrc")" = 0
 grep -qx '#private-test' "$HOME/.ssh/id_ed25519"
 cmp "$file" "$HOME/selection"
 roam backup --verify

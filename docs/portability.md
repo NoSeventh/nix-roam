@@ -25,7 +25,9 @@
 2. `~/.nix-profile/bin`
 3. `/nix/var/nix/profiles/default/bin`
 
-交互式 Bash 在加载上述路径排序、别名、补全及模块钩子后，若 `~/.bashrc.local` 作为可读普通文件存在则加载它。该文件由本机自管，仓库不创建、不托管、不覆盖，适合放置本机临时 `PATH` 或版本管理器初始化脚本。
+`~/.bashrc` 保持为本机自由维护的普通文件。激活时在 `~/.config/nix-roam/bashrc` 生成托管 Bash 配置（含上述路径排序、别名、补全、starship 及模块钩子），并在 `~/.bashrc` 末尾幂等追加带标记的守卫加载段，不接管或覆盖原有内容。`~/.profile` 与 `~/.bash_profile` 仍由 Home Manager 托管，确保登录 shell 稳定加载会话变量和路径排序。
+
+若发行版默认 `~/.bashrc` 开头带有非交互提前返回，末尾加载段仅在交互式 Bash 中执行；后续由第三方安装器追加在加载段之后的配置可能覆盖 nix-roam 设置，可按需调整顺序。
 
 zsh 和 fish 沿用[按使用情况追加的加载段](bootstrap.md#激活后)。脚本、容器、sudo 和自行重写 PATH 的 shell 可能有不同的命令来源。可在仓库根对照检查。
 

@@ -140,7 +140,7 @@ for nix_bin in "$HOME/.nix-profile/bin" /nix/var/nix/profiles/default/bin; do
   if ! have nix && [ -x "$nix_bin/nix" ]; then export PATH="$nix_bin:$PATH"; fi
 done
 mode="$(detect_install_mode)"
-DOTFILES=("$HOME/.bashrc" "$HOME/.gitconfig" "$HOME/.ssh/config" "$HOME/.profile")
+DOTFILES=("$HOME/.gitconfig" "$HOME/.ssh/config" "$HOME/.profile")
 if [ "$CHECK_ONLY" = true ]; then
   rc=0
   printf '系统        %s %s (%s)\n' "$platform" "$(uname -r)" "$(uname -m)"
@@ -292,6 +292,7 @@ cat <<EOF
 完成。请打开新 shell（或 exec bash -l）以加载新环境。
 
   · 首次激活已完成，无需再次 switch。
+  · ~/.bashrc 原地保留并在末尾追加了 nix-roam 加载段（托管内容位于 ~/.config/nix-roam/bashrc）。
   · 核对日志中的 .bak-$TS 及 Home Manager 创建的 .$hm_suffix 文件，按需合并原 SSH 主机配置。
   · 使用 zsh 或 fish 时请重开交互终端。fish 无 bass 时仅加入 profile 路径。
   · 日常维护：cd "$REPO_ROOT" 后使用 roam status、roam module list 和 roam switch。

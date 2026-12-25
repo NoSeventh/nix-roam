@@ -70,14 +70,16 @@ interrupted_removal() (
   unset -f nix
   test "$rc" = 78
   test ! -e "$HOME/.nix-profile/bin/roam"
-  test -L "$HOME/.bashrc"
+  test -L "$HOME/.profile"
+  test -L "$HOME/.config/nix-roam/bashrc"
   test -d "$state/transactions/uninstall.pending"
   PATH="$generation/home-path/bin:$PATH" bash packages/roam.sh prune --snapshots --list >/tmp/pending-refs
   grep -q "引用 pre-uninstall " /tmp/pending-refs
   if PATH=/usr/bin:/bin /bin/bash packages/roam.sh doctor --safety > /tmp/pending; then exit 1; fi
   grep -q "uninstall --resume --dry-run" /tmp/pending
   PATH=/usr/bin:/bin /bin/bash packages/roam.sh uninstall --resume --dry-run
-  test -L "$HOME/.bashrc"
+  test -L "$HOME/.profile"
+  test -L "$HOME/.config/nix-roam/bashrc"
   PATH=/usr/bin:/bin /bin/bash packages/roam.sh uninstall --resume --yes
   test ! -e "$state/transactions/uninstall.pending"
 )
@@ -108,7 +110,9 @@ legacy_case() {
   bash packages/roam.sh uninstall --dry-run
   interrupted_removal
   hash -r
-  test ! -L "$HOME/.bashrc" && test ! -e "$HOME/.bashrc"
+  test ! -L "$HOME/.bashrc" && test -f "$HOME/.bashrc"
+  test "$(grep -c '# >>> nix-roam session >>>' "$HOME/.bashrc")" = 0
+  test ! -e "$HOME/.config/nix-roam/bashrc" && test ! -L "$HOME/.config/nix-roam/bashrc"
   grep -qx '#candidate' "$HOME/.bashrc.bak-20260102-123456"
   printf '#legacy\n' | cmp - "$HOME/.zshrc"
   printf '#fish\n' | cmp - "$HOME/.config/fish/config.fish"
@@ -125,9 +129,11 @@ empty_case() {
   fresh_login /bin/bash -lc 'command -v roam && command -v nix'
   roam uninstall --yes
   hash -r
-  for name in .bashrc .bash_profile .profile .zshrc .gitconfig .config/git/config .ssh/config .config/fish/config.fish .config/nix/nix.conf; do
+  for name in .bash_profile .profile .zshrc .gitconfig .config/git/config .ssh/config .config/fish/config.fish .config/nix/nix.conf .config/nix-roam/bashrc; do
     if [ -e "$HOME/$name" ] || [ -L "$HOME/$name" ]; then echo "residual file: $name"; exit 1; fi
   done
+  test ! -L "$HOME/.bashrc" && test -f "$HOME/.bashrc"
+  test ! -s "$HOME/.bashrc"
   fresh_login /bin/bash -lc 'command -v bash && ! command -v roam'
   "$HOME/.nix-profile/bin/nix" --version
 }

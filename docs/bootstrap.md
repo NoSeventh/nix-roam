@@ -64,7 +64,7 @@
 3. 可选输入 GitHub token。输入不回显，写入仓库外的 `~/.config/nix/github-access-tokens.conf`，权限为 `0600`。空输入或非交互运行会保留已有设置。更新时在同目录写入私有临时文件，更名成功后生效。
 4. 启用 flakes。遇到已托管的 `nix.conf` 符号链接时跳过追加。激活后的设置及可选 `!include` 由 [nix-cn.nix](../home/nix-cn.nix) 管理。
 5. 缺少 `home-manager` 命令时，用 `nix profile add` 安装本仓库锁定的 `homeConfigurations.<架构>.config.programs.home-manager.package`。已有命令会复用。
-6. 用 `nix build --no-link` 构建本机 `activationPackage`。第 5、6 步都禁止更新锁文件。从产物中取得 jq、GNU mv、Bash 和 env，用 jq 核对引导阶段解析的字段。生成并校验首次安装的基线清单。此时尚未移动下列四个用户文件。
+6. 用 `nix build --no-link` 构建本机 `activationPackage`。第 5、6 步都禁止更新锁文件。从产物中取得 jq、GNU mv、Bash 和 env，用 jq 核对引导阶段解析的字段。生成并校验首次安装的基线清单。此时尚未移动下列三个用户文件。
 7. 备份普通文件后执行 `home-manager switch -b backup --flake path:./.#<架构>`。首次激活成功后写入安装记录，最后在干净的 Bash 登录环境中检查 `nix` 是否可用。
 
 ### 备份与恢复
@@ -73,13 +73,13 @@
 
 若在发布基线后中断，先用 `bash packages/roam.sh doctor --safety` 核对[事务状态](host-safety.md#中断后的事务判断)。正式重试在构建后、移动用户文件前[核验并完成收尾](backup.md#初始暂存收尾)，保留原始基线。不要删除 `transactions/initial/` 来绕过校验。
 
-脚本将 `~/.bashrc`、`~/.gitconfig`、`~/.ssh/config` 和 `~/.profile` 中的普通文件移到同目录的 `.bak-年月日-时分秒` 文件。跳过符号链接，遇到重名备份就停止。Home Manager 另用 `.backup` 处理其他冲突，例如 `~/.config/nix/nix.conf`。存在卸载归档时会用 `.backup-年月日-时分秒`，避免与原有 `.backup` 重名。
+脚本将 `~/.gitconfig`、`~/.ssh/config` 和 `~/.profile` 中的普通文件移到同目录的 `.bak-年月日-时分秒` 文件。跳过符号链接，遇到重名备份就停止。`~/.bashrc` 原地保留（不移走），激活后只在末尾追加带标记的加载段。Home Manager 另用 `.backup` 处理其他冲突，例如 `~/.config/nix/nix.conf`。存在卸载归档时会用 `.backup-年月日-时分秒`，避免与原有 `.backup` 重名。
 
 备份或激活失败时，脚本尝试恢复本次移动且原位置仍空的文件。新文件和悬空链接都会保留，原文件留在备份位置。已完成的安装、用户创建、Nix 设置和 Home Manager 世代可能仍然存在。激活成功后若仅登录自检失败，也会保留激活结果。详见[按阶段排障](troubleshooting.md)。
 
 ### 激活后
 
-重开终端或执行 `exec bash -l`。Home Manager 管理 Bash，并通过 [session.nix](../home/session.nix) 和[路径排序](portability.md#命令由谁提供)让用户 profile 优先于常见系统目录。登录 shell 匹配或已有对应 rc 文件时，才会为 zsh、fish 追加会话加载段。新的加载段有成对的 nix-roam 标记，[加载脚本](../home/session-loader.bash)保留已有段、符号链接、硬链接和不适合追加的 rc 文件。请重开交互终端。fish 无 bass 时只加载 profile 路径。
+重开终端或执行 `exec bash -l`。Home Manager 托管 `~/.profile`、`~/.bash_profile` 与 `~/.config/nix-roam/bashrc`，并通过 [session.nix](../home/session.nix) 和[路径排序](portability.md#命令由谁提供)让用户 profile 优先于常见系统目录。激活时 [加载脚本](../home/session-loader.bash)在 `~/.bashrc` 末尾幂等追加守卫加载段（缺失时安全创建；保留原有内容、符号链接、硬链接和不适合追加的文件）。登录 shell 匹配或已有对应 rc 文件时，才会为 zsh、fish 追加会话加载段。新的加载段有成对的 nix-roam 标记。请重开交互终端。fish 无 bass 时只加载 profile 路径。
 
 日常使用 [roam](roam.md)。若只需手动切换且已装好 Home Manager，在仓库根运行 `home-manager switch --flake path:./.#x86_64-linux`，ARM64 换成 `aarch64-linux`。
 

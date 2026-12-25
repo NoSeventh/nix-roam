@@ -68,8 +68,9 @@
 |---|---|---|
 | `~/.nix-profile`、`STATE/nix/profiles/`、`STATE/home-manager/gcroots/current-home` | Nix 安装及引导可能添加独立 Home Manager CLI。激活、切换或回滚登记软件包与世代 | 只移除匹配的 `home-manager-path`、当前 HM 登记与激活指针，保留独立软件及编号世代 |
 | `~/.config/nix/nix.conf`、同目录 `github-access-tokens.conf` | 引导按模式补充缓存、flakes、可选 include，交互输入才写独立 token 文件。激活后托管 `nix.conf` | 解除配置链接，保留独立 token 文件。恢复的旧配置可能不再引用它 |
-| `~/.bashrc`、`~/.profile`、`~/.bash_profile`、`~/.gitconfig`、`~/.config/git/config`、`~/.ssh/config` | [引导](bootstrap.md#备份与恢复)移走四个冲突原件，HM 另处理冲突并托管 Bash、XDG Git 和 SSH 配置。私钥及 known_hosts 不由此配置接管。`~/.bashrc.local` 若存在则仅在交互式 Bash 末尾加载，仓库不创建、不托管、不覆盖，也不纳入自动基线备份 | 解除链接，另检查仍缺失的 `.gitconfig`。保留 `.bak-*`、`.backup`、`.backup-*` 及本机 `.bashrc.local` |
-| `~/.zshrc`、`~/.config/fish/config.fish` | 激活时为已使用的 shell 追加会话加载段 | 仅移除确认属于本次管理且完整唯一的段，保留原有、重复或修改过的内容 |
+| `~/.profile`、`~/.bash_profile`、`~/.gitconfig`、`~/.config/git/config`、`~/.ssh/config` | [引导](bootstrap.md#备份与恢复)移走三个冲突原件，HM 另处理冲突并托管 Bash 登录链、XDG Git 和 SSH 配置。私钥及 known_hosts 不由此配置接管 | 解除链接，另检查仍缺失的 `.gitconfig`。保留 `.bak-*`、`.backup` 和 `.backup-*` |
+| `~/.config/nix-roam/bashrc` | HM 托管的 Bash 交互配置（自 `programs.bash` 重定向生成，含路径排序、别名、补全、starship 及模块钩子） | 解除链接 |
+| `~/.bashrc`、`~/.zshrc`、`~/.config/fish/config.fish` | 激活时在普通文件末尾幂等追加带标记的会话加载段。`~/.bashrc` 原地保留并在缺失时安全创建；zsh、fish 仅在登录 shell 匹配或文件已存在时追加 | 仅移除确认属于本次管理且完整唯一的段，保留原有、重复或修改过的内容 |
 | `~/.config/` 下的 nvim、helix、btop、fastfetch、Starship、environment.d 和 systemd/user 等 | HM 激活用户配置与会话环境。实际清单见该世代 `home-files` | 解除链接，保留应用数据。重开终端或重新登录以刷新会话 |
 | `~/.npm-global`、PATH 与 npm 环境变量 | 激活准备用户前缀，会话设置命令顺序和 registry。保留可写的 `~/.npmrc` | 保留目录和 npm 自装内容 |
 | 终端配置、`~/.config/fcitx5/`、`~/.config/autostart/`、`~/.local/share/fcitx5/rime/` | 仅选配 `terminals` 或 `input-method` 后托管对应配置、用户自启动文件或 Rime 补丁 | 解除链接，保留学习词库等数据，不终止已运行的进程 |

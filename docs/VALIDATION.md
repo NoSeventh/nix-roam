@@ -4,6 +4,17 @@
 
 多系统时期的完整记录可在有提交历史的检出中用 `git show b393582:docs/VALIDATION.md` 查阅。旧版实现见 `d4e6df9`。主线从下方 2026-12-18 的迁移开始。
 
+## 2026-12-25 释放 `~/.bashrc` 为自由普通文件（B1 路线）
+
+在 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 上验证，无 `/etc/NIXOS`。
+
+- [home/session.nix](../home/session.nix) 移除 `~/.bashrc.local` 扩展口，将 `programs.bash` 生成的 `home.file.".bashrc".source` 重定向到 `~/.config/nix-roam/bashrc` 并设 `home.file.".bashrc".enable = lib.mkForce false`（保持 `~/.profile` 与 `~/.bash_profile` 由 HM 托管）。在 `linkGeneration` 之后运行 `home.activation.loadHMVarsInBash`，确保从旧版软链 `.bashrc` 升级时先拆除旧软链再安全创建普通文件。
+- [home/session-loader.bash](../home/session-loader.bash) 新增 `bash` 分支（无 `$SHELL` 限制、拒绝软链/硬链接/FIFO、已含 `nix-roam/bashrc` 或标记则跳过，默认在末尾追加带标记守卫段）。同步更新 [bootstrap/linux.sh](../bootstrap/linux.sh)（`DOTFILES` 移出 `~/.bashrc`）、[packages/roam/uninstall.sh](../packages/roam/uninstall.sh)（支持 `.bashrc` 守卫段剥离并向后兼容旧世代软链卸载及缺失续做）、[packages/roam/safety.sh](../packages/roam/safety.sh)、相关测试与文档（[AGENTS.md](../AGENTS.md)、[docs/portability.md](portability.md)、[docs/bootstrap.md](bootstrap.md)、[docs/host-safety.md](host-safety.md)、[docs/uninstall.md](uninstall.md)）。
+- 实测中修复三处问题：上游 HM `home.file.".bashrc"` 提供 `.source` 而非 `.text`；`uninstall.sh` 中 `.bashrc` 纳入加载段分支后缺失路径需在非 `plan` 阶段设为 `action=absent` 以支持旧世代中断续做还原；补齐测试中字面量 `$HOME/.config/nix-roam/bashrc` 的 `SC2016` 注释。
+- 验证：`nixpkgs-fmt --check home/session.nix` 通过；`x86_64-linux` 与 `aarch64-linux` 均确认 `home.file.".bashrc".enable` 为 `false` 且 `xdg.configFile."nix-roam/bashrc".source` 正确求值；`x86_64-linux` 激活包无链接构建通过（核对 `home-files` 不含 `.bashrc`、含 `.profile`/`.bash_profile`/`.config/nix-roam/bashrc` 且 `loadHMVarsInBash` 排在 `linkGeneration` 之后）；`bash tests/run-all.sh` 全量通过（含 `host-boundaries: 65 passed`、`roam-uninstall: 39 passed`、`roam-safety: 53 passed`、`bootstrap-flow: 67 passed`）；`nix flake check --no-write-lock-file path:./.` 全部通过（`input-method-defaults`、`selection-metadata`、`shellcheck-scripts`、`roam-unit-tests`）。
+- 字节级校验确认 `session-loader.bash` 追加的 `bash` 守卫块与 `uninstall.sh` 剥离块逐字节一致。
+- 尚未激活到真实 `HOME`，未执行 ARM64 构建；基于 `git archive HEAD` 的隔离生命周期测试 `tests/lifecycle.sh` 与快照矩阵 `tests/linux-matrix.sh` 需在提交后按需运行。
+
 ## 2026-12-25 新增 `node` 模块与 `~/.bashrc.local` 扩展口
 
 在 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 上验证，无 `/etc/NIXOS`。

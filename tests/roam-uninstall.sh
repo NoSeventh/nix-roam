@@ -312,5 +312,25 @@ cmp "$wrapper/record/baseline/manifest.json" "$work/manifest"
 test -f "$wrapper/record/installation.json"
 test -f "$tx/initial/complete"
 grep -qx user "$HOME/.gitconfig"
+# Verify B1 .bashrc loader bytes match session-loader.bash exactly.
+(
+  # shellcheck source=/dev/null
+  source "$cli"
+  export HOME="$work/b1home"
+  mkdir -p "$HOME"
+  printf '# native\n' > "$HOME/.bashrc"
+  bash "$repo/home/session-loader.bash" bash >/dev/null
+  printf '# after\n' >> "$HOME/.bashrc"
+  uninstall_strip .bashrc > "$work/b1.stripped"
+  printf '# native\n# after\n' | cmp - "$work/b1.stripped"
+  # shellcheck disable=SC2016
+  printf '# custom\n. "$HOME/.config/nix-roam/bashrc"\n' > "$HOME/.bashrc"
+  if uninstall_strip .bashrc >/dev/null 2>&1; then exit 1; fi
+  printf '# native\n' > "$HOME/.bashrc"
+  bash "$repo/home/session-loader.bash" bash >/dev/null
+  # shellcheck disable=SC2016
+  printf '\n# >>> nix-roam session >>>\n. "$HOME/.config/nix-roam/bashrc"\n# <<< nix-roam session <<<\n' >> "$HOME/.bashrc"
+  if uninstall_strip .bashrc >/dev/null 2>&1; then exit 1; fi
+)
 count=$((count+1))
 echo "roam-uninstall: $count passed, 0 failed"
