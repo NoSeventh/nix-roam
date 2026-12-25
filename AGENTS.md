@@ -172,9 +172,12 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
   Tokens live outside Git and the store in 0600 `~/.config/nix/github-access-tokens.conf`
   via optional `!include`. Read tokens through stdin and never log them.
   See [docs/bootstrap.md](docs/bootstrap.md).
-- npm registry and `~/.npm-global` prefix stay session variables. Keep the
-  `npmr` alias and leave user .npmrc writable. Project overrides require
-  `--registry` or unsetting NPM_CONFIG_REGISTRY. This does not configure sudo npm.
+- npm registry stays a session variable. Set `NPM_CONFIG_PREFIX` and prepare
+  `~/.npm-global` only in the optional `node` module so external managers like
+  `nvm` do not conflict when `node` is unselected. Keep `~/.npm-global/bin` in
+  PATH, keep the `npmr` alias, and leave user .npmrc writable. Project overrides
+  require `--registry` or unsetting NPM_CONFIG_REGISTRY. This does not configure
+  sudo npm.
 
 ## Style, tests and delivery
 

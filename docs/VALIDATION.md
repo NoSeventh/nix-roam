@@ -4,6 +4,15 @@
 
 多系统时期的完整记录可在有提交历史的检出中用 `git show b393582:docs/VALIDATION.md` 查阅。旧版实现见 `d4e6df9`。主线从下方 2026-12-18 的迁移开始。
 
+## 2026-12-25 将 `NPM_CONFIG_PREFIX` 与 `~/.npm-global` 迁入可选 `node` 模块
+
+在 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 上验证，无 `/etc/NIXOS`。
+
+- 将 `NPM_CONFIG_PREFIX` 与 `home.file.".npm-global"` 从 [home/common.nix](../home/common.nix) 迁入 [modules/node/home.nix](../modules/node/home.nix)（并清理 `home/common.nix` 未使用的 `pkgs` 参数），避免未选 `node` 模块却使用 `nvm` 等外部版本管理器时因 `NPM_CONFIG_PREFIX` 冲突报错。保留 `NPM_CONFIG_REGISTRY`、`npmr` 别名和 [home/session.nix](../home/session.nix) PATH 中的 `~/.npm-global/bin`（兼容已有全局命令）。
+- 同步更新 [AGENTS.md](../AGENTS.md)、[docs/mirrors.md](mirrors.md)、[docs/host-safety.md](host-safety.md) 和 [docs/modules.md](modules.md)。
+- 验证：`nixpkgs-fmt --check home/common.nix modules/node/home.nix` 通过；`x86_64-linux` 与 `aarch64-linux` 默认求值均确认不含 `NPM_CONFIG_PREFIX` 和 `.npm-global`、保留 `NPM_CONFIG_REGISTRY` 和 `~/.npm-global/bin` PATH；临时副本单选 `["node"]` 的 `x86_64-linux` 求值确认恢复 `NPM_CONFIG_PREFIX=/home/xuqihao/.npm-global` 与 `.npm-global`；`x86_64-linux` 本机选配激活包无链接构建通过（核对 `hm-session-vars.sh` 不含 `NPM_CONFIG_PREFIX`、保留 `NPM_CONFIG_REGISTRY`，且 `home-files` 不含 `.npm-global`）；`git diff --check` 通过。
+- 未改动真实 `HOME` 或 `~/.bashrc`，未激活，未重跑 `tests/run-all.sh` / `nix flake check`（本次仅移动 Nix 配置与文档，无 Shell 脚本或测试改动），未做 ARM64 构建。
+
 ## 2026-12-25 释放 `~/.bashrc` 为自由普通文件（B1 路线）
 
 在 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 上验证，无 `/etc/NIXOS`。

@@ -1,5 +1,5 @@
 # Linux CLI defaults. Keep desktop integration in optional modules.
-{ config, lib, pkgs, ... }:
+{ config, lib, ... }:
 let
   inherit (import ./personal.nix) gitUser juno axonUser;
   remote = "${juno.user}@${juno.hostname}";
@@ -66,18 +66,14 @@ in
   };
 
   home.sessionVariables = {
-    NPM_CONFIG_PREFIX = "${config.home.homeDirectory}/.npm-global";
     # 中国大陆加速：默认走 npmmirror（npm / npx 通用）。
     # 环境变量优先级高于项目级 .npmrc；个别项目要用自己的 registry 时：
     #   npm i --registry=<url>   或   unset NPM_CONFIG_REGISTRY
+    # NPM_CONFIG_PREFIX 仅在启用 node 模块时设置，避免与 nvm 等版本管理器冲突。
     NPM_CONFIG_REGISTRY = "https://registry.npmmirror.com";
   };
 
   home.file = {
-    ".npm-global" = {
-      source = pkgs.emptyDirectory;
-      recursive = true;
-    };
     ".config/btop" = {
       source = ../dotfiles/.config/btop;
       recursive = true;

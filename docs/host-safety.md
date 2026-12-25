@@ -72,7 +72,7 @@
 | `~/.config/nix-roam/bashrc` | HM 托管的 Bash 交互配置（自 `programs.bash` 重定向生成，含路径排序、别名、补全、starship 及模块钩子） | 解除链接 |
 | `~/.bashrc`、`~/.zshrc`、`~/.config/fish/config.fish` | 激活时在普通文件末尾幂等追加带标记的会话加载段。`~/.bashrc` 原地保留并在缺失时安全创建；zsh、fish 仅在登录 shell 匹配或文件已存在时追加 | 仅移除确认属于本次管理且完整唯一的段，保留原有、重复或修改过的内容 |
 | `~/.config/` 下的 nvim、helix、btop、fastfetch、Starship、environment.d 和 systemd/user 等 | HM 激活用户配置与会话环境。实际清单见该世代 `home-files` | 解除链接，保留应用数据。重开终端或重新登录以刷新会话 |
-| `~/.npm-global`、PATH 与 npm 环境变量 | 激活准备用户前缀，会话设置命令顺序和 registry。保留可写的 `~/.npmrc` | 保留目录和 npm 自装内容 |
+| `~/.npm-global`、PATH 与 npm 环境变量 | 默认设置命令顺序和 registry，保留 `~/.npm-global/bin` 在 PATH 中；仅选配 `node` 后准备用户前缀并导出 `NPM_CONFIG_PREFIX`。保留可写的 `~/.npmrc` | 保留目录和 npm 自装内容 |
 | 终端配置、`~/.config/fcitx5/`、`~/.config/autostart/`、`~/.local/share/fcitx5/rime/` | 仅选配 `terminals` 或 `input-method` 后托管对应配置、用户自启动文件或 Rime 补丁 | 解除链接，保留学习词库等数据，不终止已运行的进程 |
 | `~/mnt/juno`、`R/mnt.log`、`R/mnt.lock` | 选配 `mnt` 后激活准备目录，交互 Bash 尝试启动 SSHFS。也可手动启动并指定其他位置 | 有挂载时停止卸载，需单独处理。保留目录、日志和锁文件 |
 | `R/installation.json`、`baseline/`、`snapshots/`、`transactions/`、`backups/` 和日志 | 引导、接管、备份、恢复、卸载、迁移及维护命令按需创建。恢复只写[允许的普通文件](backup.md#从备份恢复配置)和匹配选配 | 保留备份、记录与回执，重装时归档上轮安装记录 |
