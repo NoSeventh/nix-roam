@@ -3,38 +3,80 @@
 # neither a checker diagnostic nor stripped rc bytes belong in this report.
 # shellcheck disable=SC2154,SC2016  # Shared variables and jq filters.
 safety_try() ( "$@" ) >/dev/null 2>&1
+
+# Only the guarded, read-only scan uses this change detector. It never
+# replaces content verification or supplies paths for a write.
+safety_backup_stamp() {
+  local dir
+  local -a paths
+  safety_try life_private snapshots 700 || return 1
+  # Empty snapshot sets use the original baseline-only check.
+  set -- snapshots/*
+  [ "$#" -gt 0 ] || return 1
+  life_present "$1" || return 1
+  if life_present transactions/initial || life_present transactions/writer.lock; then return 1; fi
+  for dir in transactions/prune-*; do
+    if life_present "$dir"; then return 1; fi
+  done
+  paths=(snapshots)
+  if life_present baseline; then paths+=(baseline); fi
+  if life_present installation.json; then paths+=(installation.json); fi
+  find -P "${paths[@]}" -xdev -maxdepth 3 -printf '%p\0%D:%i:%y:%m:%U:%G:%n:%s:%C@:%T@\0' |
+    sha256sum
+}
+
 # Reuse the default retention plans. Keep paths, IDs and checker output out
 # of the report, even when the history is incomplete or cannot be parsed.
 safety_prune_counts() (
-  local now logs journals migrations
+  local now logs journals migrations before after reuse=false
   export LC_ALL=C
   prune_mount_guard
   cd -P -- "$life_root" || exit 1
   [ -r . ] && [ . -ef "$life_root" ] || exit 1
   now="$(date +%s)" || die "无法读取时间"
   logs="$(prune_plan "$now" '' '' | awk '$1=="delete"{n++; b+=$8*512} END{printf "%d %.0f",n,b}')" || exit 1
+  # history_plan validates every current snapshot and the installation before
+  # resolving references. Only share a complete, unchanged scan with this report.
+  before="$(safety_backup_stamp)" || before=''
   journals="$(history_plan transactions "$now" '' '')" || journals=null
   migrations="$(history_plan migrations "$now" '' '')" || migrations=null
-  printf '%s\n%s\n' "$journals" "$migrations" | jq -ser --arg log "$logs" '
+  if [ -n "$before" ] && [ "$journals" != null ]; then
+    prune_mount_guard
+    [ . -ef "$life_root" ] || exit 1
+    if after="$(safety_backup_stamp)" && [ -n "$after" ]; then
+      if [ "$before" = "$after" ]; then reuse=true; else journals=null; fi
+    fi
+  fi
+  printf '%s\n%s\n' "${journals:-null}" "${migrations:-null}" |
+    jq -ser --arg log "$logs" --argjson reuse "$reuse" '
+    select(length==2) |
     def candidates: if .==null then "-" else [.rows[]|select(.reason=="清理")]|length end;
     ($log|split(" ")|map(tonumber)) as $l |
+    (if $reuse and (.[0].rows|type=="array") and (.[0].snapshots.refs|type=="array")
+        and (.[0].snapshots.rows|type=="array")
+     then (.[0].snapshots.rows|length) else "-" end) as $verified |
     [$l[0], (.[0].snapshots|candidates), (.[0]|candidates), (.[1]|candidates),
-     ($l[1]+([.[0].snapshots, .[]]|map(.rows[]?|select(.reason=="清理")|.bytes)|add // 0))] | @tsv'
+     ($l[1]+([.[0].snapshots, .[]]|map(.rows[]?|select(.reason=="清理")|.bytes)|add // 0)),
+     $verified] | @tsv'
 )
 
 safety_history() {
-  local summary logs snaps journals migrations bytes dir
+  local summary='' logs snaps journals migrations bytes verified='' dir
+  if life_present "$life_root" && command -v jq >/dev/null; then
+    summary="$(safety_prune_counts 2>/dev/null)" || summary=''
+  fi
+  read -r logs snaps journals migrations bytes verified <<< "$summary"
+  safety_backups "$verified"
   life_present "$life_root" || return 0
   for dir in "$life_tx"/prune-*; do
     life_present "$dir" || continue
     warn '发现清理暂存，请先核对 transactions/prune-*，不要直接删除'
     break
   done
-  if ! command -v jq >/dev/null || ! summary="$(safety_prune_counts 2>/dev/null)"; then
+  if [ -z "$verified" ]; then
     warn '无法统计历史清理候选，请核对 jq、状态目录和挂载边界'
     return
   fi
-  read -r logs snaps journals migrations bytes <<< "$summary"
   if [ "$journals" = - ]; then warn '快照或恢复记录无法统计，请核对 roam prune --transactions --list'; fi
   if [ "$migrations" = - ]; then warn '迁移备份无法统计，请核对 roam prune --migrations --list'; fi
   out "  默认清理候选（份） 日志 $logs  快照 $snaps  恢复记录 $journals  迁移备份 $migrations  预计释放 $bytes B"
@@ -140,7 +182,7 @@ safety_transactions() {
 }
 
 safety_backups() {
-  local dir count=0
+  local verified="$1" dir count=0
   for dir in "$life_root/snapshots/"*; do
     if life_present "$dir"; then count=$((count+1)); fi
   done
@@ -155,9 +197,12 @@ safety_backups() {
     if [ "$count" = 0 ] && ! life_present "$life_root/baseline"; then return 0; fi
   fi
   if ! command -v jq >/dev/null; then warn '缺少 jq，跳过安装记录及备份校验'; return; fi
-  if ! safety_try backup_read verify ''; then
-    fail '安装记录或备份校验失败，请检查 roam backup --verify'
-    return
+  if [ "$count" = 0 ] || [ "$verified" != "$count" ] ||
+     life_present "$life_tx/initial" || life_present "$life_tx/writer.lock"; then
+    if ! safety_try backup_read verify ''; then
+      fail '安装记录或备份校验失败，请检查 roam backup --verify'
+      return
+    fi
   fi
   if life_present "$life_install"; then
     local reference dir_ref
@@ -338,7 +383,6 @@ doctor_safety() {
   if [ "$mnt_state_dir" != "$life_root" ]; then safety_logs "$mnt_state_dir"; fi
   if safety_try life_init "$life_host" read; then
     safety_transactions
-    safety_backups
     safety_history
   else
     fail '状态目录、备份目录或 installation.json 路径、属主或权限异常，跳过事务与备份校验'

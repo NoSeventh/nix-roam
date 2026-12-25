@@ -154,6 +154,61 @@ mkdir checkout
 record="$root/installation.json"
 snap="$root/snapshots/$(jq -er .reference "$record")"
 check 0 '已接管旧安装'
+# Count real blob reads, including the fallback path, without timing assertions.
+export REAL_SHA256SUM PROBE="$snap/files/0" TRACE="$work/reads"
+REAL_SHA256SUM="$(command -v sha256sum)"
+fixture_stub tools/sha256sum <<'STUB'
+if [ /dev/stdin -ef "$PROBE" ]; then
+  echo read >> "$TRACE"
+fi
+exec "$REAL_SHA256SUM" "$@"
+STUB
+: > "$TRACE"
+check 0 '快照 1 份'
+test "$(cat "$TRACE")" = read
+mkdir "$tx/writer.lock"
+: > "$TRACE"
+check 0 'writer.lock 存在'
+test "$(wc -l < "$TRACE")" -eq 2
+rmdir "$tx/writer.lock"
+# An unreadable metadata scan must fall back even if it produced output.
+export REAL_FIND
+REAL_FIND="$(command -v find)"
+fixture_stub tools/find <<'STUB'
+if [ "$1" = -P ]; then
+  "$REAL_FIND" "$@"
+  exit 74
+fi
+exec "$REAL_FIND" "$@"
+STUB
+: > "$TRACE"
+check 0 '快照 1 份'
+test "$(wc -l < "$TRACE")" -eq 2
+unlink tools/find
+# A journal error must leave independent backup diagnostics available.
+mkdir "$tx/restore.pending"
+check 1 '恢复未完成'
+grep -q '备份完整性校验通过' report
+grep -q '快照或恢复记录无法统计' report
+rmdir "$tx/restore.pending"
+# Change a verified file during the scan, keeping its size and mtime.
+export REAL_DU ORIGINAL="$work/original"
+REAL_DU="$(command -v du)"
+fixture_stub tools/du <<'STUB'
+if [ "${!#}" = "${PROBE%/files/0}" ]; then
+  printf X | dd of="$PROBE" bs=1 count=1 conv=notrunc 2>/dev/null
+  touch -r "$ORIGINAL" "$PROBE"
+fi
+exec "$REAL_DU" "$@"
+STUB
+cp -p "$PROBE" original
+check 1 '安装记录或备份校验失败'
+grep -q '快照或恢复记录无法统计' report
+if cmp -s "$PROBE" original; then exit 1; fi
+test ! -e "$tx/writer.lock"
+mv original "$PROBE"
+unlink tools/du
+unlink tools/sha256sum
 cp "$record" saved
 jq '.generation="invalid"' saved > "$record"
 check 1 '安装记录与原始环境不一致'
