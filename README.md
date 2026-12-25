@@ -57,7 +57,7 @@ bash <(curl -fsSL https://gitee.com/qihaoxu/nix-roam/raw/master/bootstrap/bootst
 |---|---|
 | 物理分析、数学证明和科研写作 | `roam module enable science writing` |
 | 使用 Autotools 和 Valgrind | `roam module enable cpp` |
-| 开发 Rust 或 Go 项目 | `roam module enable rust` 或 `roam module enable go` |
+| 开发 Rust、Go 或 Node.js 项目 | `roam module enable rust`、`go` 或 `node` |
 | 编译 LaTeX 文档 | `roam module enable latex` |
 | 编辑办公文档、填写表单 | `roam module enable office` |
 | 在命令行使用 AI 工具 | `roam module enable agents-cli` |

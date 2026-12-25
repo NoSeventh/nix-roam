@@ -25,6 +25,8 @@
 2. `~/.nix-profile/bin`
 3. `/nix/var/nix/profiles/default/bin`
 
+交互式 Bash 在加载上述路径排序、别名、补全及模块钩子后，若 `~/.bashrc.local` 作为可读普通文件存在则加载它。该文件由本机自管，仓库不创建、不托管、不覆盖，适合放置本机临时 `PATH` 或版本管理器初始化脚本。
+
 zsh 和 fish 沿用[按使用情况追加的加载段](bootstrap.md#激活后)。脚本、容器、sudo 和自行重写 PATH 的 shell 可能有不同的命令来源。可在仓库根对照检查。
 
 ```bash
@@ -34,7 +36,7 @@ roam native gcc --version
 roam doctor --offline
 ```
 
-临时切回发行版环境可用 [roam native](roam.md#使用发行版工具)。命令被项目环境覆盖时先退出项目环境再检查。缺少 axon-cli、distrobox 或 npm 只影响对应的个人别名。仓库保留这些别名，使用时请自行提供相应命令和容器。SSHFS 的本地检查及其限制见 [roam 排障说明](roam.md#sshfs)。
+临时切回发行版环境可用 [roam native](roam.md#使用发行版工具)。命令被项目环境覆盖时先退出项目环境再检查。缺少 axon-cli、distrobox 或 npm 只影响对应的个人别名；如需全局 npm，可启用 [`node`](modules.md#软件开发) 模块。SSHFS 的本地检查及其限制见 [roam 排障说明](roam.md#sshfs)。
 
 ## 如何验证
 

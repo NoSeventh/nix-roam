@@ -19,6 +19,7 @@
 | `cpp` | 在基础 GCC、Make、CMake、Ninja、GDB 和 pkg-config 上增加 Autotools、Bison、Flex、gettext、Valgrind 等 |
 | `rust` | rustc、Cargo |
 | `go` | Go、gopls、Delve、go-tools |
+| `node` | Node.js（`pkgs-stable.nodejs`，含 `node`、`npm`、`npx`） |
 | `android` | adb、fastboot、OpenJDK、Gradle、Android Studio 和[只读 SDK](#android-sdk) |
 | `dev` | Zed、Warp、Neovide、Vim、Emacs、gitui、RStudio、Biome |
 | `agents-cli` | OpenCode、pi、codegraph、rtk、Hugging Face Hub CLI |

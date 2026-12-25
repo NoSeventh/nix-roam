@@ -16,4 +16,4 @@ GitHub API token 仅通过 `!include` 引入仓库外的文件，见 [引导说�
 
 ## npm
 
-[home/common.nix](../home/common.nix) 设置 `NPM_CONFIG_REGISTRY` 为 npmmirror，`npmr install <pkg>` 临时使用南京大学源。用户级前缀是 `~/.npm-global`，其 `bin` 目录在 PATH 中。项目需要自己的源时使用 `--registry=<url>` 或 `unset NPM_CONFIG_REGISTRY`。这些会话变量不托管 `.npmrc`，也不配置 `sudo npm`。
+[home/common.nix](../home/common.nix) 设置 `NPM_CONFIG_REGISTRY` 为 npmmirror，`npmr install <pkg>` 临时使用南京大学源。用户级前缀是 `~/.npm-global`，其 `bin` 目录在 PATH 中。需要全局 `node`、`npm`、`npx` 时可启用可选模块 [`node`](modules.md#软件开发)。项目需要自己的源时使用 `--registry=<url>` 或 `unset NPM_CONFIG_REGISTRY`。这些会话变量不托管 `.npmrc`，也不配置 `sudo npm`。

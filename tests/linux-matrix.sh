@@ -32,7 +32,7 @@ if [ "${1:-}" = --build ]; then
   for cmd in gcc g++ gdb cmake ninja make pkg-config uv git nvim roam; do
     test -x "$base/home-path/bin/$cmd"
   done
-  for cmd in valgrind root lean go cargo rustc typst pandoc codex opencode ffmpeg mpv adb xelatex; do
+  for cmd in valgrind root lean go cargo rustc node npm npx typst pandoc codex opencode ffmpeg mpv adb xelatex; do
     if [ -e "$base/home-path/bin/$cmd" ]; then
       echo "Unexpected default tool: $cmd" >&2
       exit 1
@@ -71,6 +71,7 @@ for name in $modules; do
       and (haspkg("^valgrind-") == ($name == "cpp"))
       and (haspkg("^cargo-") == ($name == "rust"))
       and (haspkg("^go-[0-9]") == ($name == "go"))
+      and (haspkg("^nodejs-[0-9]") == ($name == "node"))
       and (haspkg("^typst-") == ($name == "writing"))
       and (haspkg("^texlive-.*-env$") == ($name == "latex"))
       and (haspkg("^freecad-") == ($name == "engineering"))
@@ -92,7 +93,7 @@ if [ "${1:-}" = --build ]; then
   done
   "$bin/vim-classic" --version | grep '^VIM - Vi IMproved'
   test -x "$bin/vimdiff"
-  for cmd in root lean valgrind cargo rustc go typst pandoc opencode ffmpeg mpv adb pdflatex xelatex latexmk; do
+  for cmd in root lean valgrind cargo rustc go node npm npx typst pandoc opencode ffmpeg mpv adb pdflatex xelatex latexmk; do
     test -x "$bin/$cmd"
   done
   (

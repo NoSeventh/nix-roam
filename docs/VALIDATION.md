@@ -4,6 +4,17 @@
 
 多系统时期的完整记录可在有提交历史的检出中用 `git show b393582:docs/VALIDATION.md` 查阅。旧版实现见 `d4e6df9`。主线从下方 2026-12-18 的迁移开始。
 
+## 2026-12-25 新增 `node` 模块与 `~/.bashrc.local` 扩展口
+
+在 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 上验证，无 `/etc/NIXOS`。
+
+- 新增可选模块 [modules/node/home.nix](../modules/node/home.nix)（`pkgs-stable.nodejs`，在 `nixos-26.11` 下为 `nodejs-24.22.3`）并在 [modules/registry.json](../modules/registry.json) 登记于「软件开发」分组。在 [home/session.nix](../home/session.nix) 通过 `programs.bash.initExtra = lib.mkOrder 2000` 增加交互式 `~/.bashrc.local` 加载口（检查 `HOME` 非空、普通文件且可读，放在所有托管片段之后）。
+- 同步更新 [tests/linux-matrix.sh](../tests/linux-matrix.sh)、[README.md](../README.md)、[docs/modules.md](modules.md)、[docs/mirrors.md](mirrors.md)、[docs/portability.md](portability.md) 与 [docs/host-safety.md](host-safety.md)。
+- `bash tests/run-all.sh` 全量通过（含 `module-registry: 64 passed, 0 failed`）。`nix fmt modules/node/home.nix home/session.nix` 无需重排。`nix flake check --offline -L path:./.` 通过（含 `input-method-defaults`、`selection-metadata`、`shellcheck-scripts`、`roam-unit-tests`）。`nix flake check --offline --all-systems --no-build path:./.` 通过。
+- 两个默认 Linux 激活包求值通过（均确认 `HOME/.bashrc.local` 位于 `initExtra`，`x86_64-linux` 另有 `.bashrc` 成品核对）。临时副本单选 `["node"]` 的 `x86_64-linux` 激活包通过求值与无链接构建，确认 `node v24.22.3`、`npm 11.19.1`、`npx 11.19.1` 可执行。
+- 临时 HOME 下验证生成的 `.bashrc` 在 `~/.bashrc.local` 缺失、普通可读（可注入变量、`PATH`、覆盖别名）、非交互、目录及未设 `HOME` 五种情况下均符合预期。
+- 未改动真实 `local.x86_64-linux.json`，未激活，未做 ARM64 构建；`tests/linux-matrix.sh` 基于 `git archive HEAD`，需在提交后再跑快照矩阵。
+
 ## 2026-12-25 第六轮 6.6A 与 6.6B 维护入口与隔离验收
 
 在 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 2.35.2 上验证 `3c5b331`，无 `/etc/NIXOS`。README 集中新机安装、旧版接管与迁移、依赖更新、切换、故障恢复和仓库验证的入口。只提交文档，验收使用的生产代码、软件包和选配逻辑与基线相同。 [维护入口](../README.md#日常维护) · [仓库验证](../README.md#维护与验证)

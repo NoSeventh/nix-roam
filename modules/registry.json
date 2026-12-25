@@ -32,6 +32,11 @@
       "group": "软件开发"
     },
     {
+      "name": "node",
+      "desc": "Node.js 开发，node、npm、npx",
+      "group": "软件开发"
+    },
+    {
       "name": "android",
       "desc": "Android 开发工具、Android Studio 与预置只读 SDK",
       "group": "软件开发"

@@ -28,6 +28,14 @@ in
       . "${orderPath}"
     fi
   '';
+  # 本机交互式扩展口：不托管、不创建、不覆盖，仅在普通可读文件存在时加载。
+  # 放在所有托管片段（含环境变量、PATH 排序、别名、补全、mnt 和 starship）之后，
+  # 方便 nvm/fnm/conda 或本机临时覆盖使用。
+  programs.bash.initExtra = lib.mkOrder 2000 ''
+    if [ -n "''${HOME:-}" ] && [ -f "$HOME/.bashrc.local" ] && [ -r "$HOME/.bashrc.local" ]; then
+      . "$HOME/.bashrc.local"
+    fi
+  '';
 
   # 非 bash 登录 shell 的会话环境兜底：
   # 不启用 programs.zsh / programs.fish、不接管 rc 文件，只在每次激活时幂等地追加带守卫的
