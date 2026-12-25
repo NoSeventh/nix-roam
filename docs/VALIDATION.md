@@ -4,6 +4,15 @@
 
 多系统时期的完整记录可在有提交历史的检出中用 `git show b393582:docs/VALIDATION.md` 查阅。旧版实现见 `d4e6df9`。主线从下方 2026-12-18 的迁移开始。
 
+## 2026-12-25 在 Fastfetch 中新增 Nix 状态卡片
+
+在 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 2.35.2 上验证，无 `/etc/NIXOS`。
+
+- 在 [home/fastfetch.nix](../home/fastfetch.nix) 末尾新增 `Nix` 分区（沿用圆角分框风格，使用 Nix 官方配色 `#5277c3` / `#7ebae4`），包含五项本地只读信息：`Nix Version`（版本与 single-user / multi-user）、`HM Generation`（读取 profile 符号链接与 mtime 显示当前世代 ID、激活时间、总世代数及 `current-home` 不一致提醒）、`Store Disk`（`df -Ph /nix` 用量与余量）、`Modules`（求值期注入 `config.roam.selectedModules`，按 `width - 2` 截断防溢出）、`Flake Inputs`（求值期注入核心输入 `shortRev`）。不触发 `nix eval`、不访问网络或挂载点、不写日志。
+- 随后在 `Nix Version` 后补充 `Nixpkgs Release` 行（求值期读取 `inputs.nixpkgs.lib.trivial` 与 `inputs.nixpkgs-stable.lib.trivial` 的 `release` 和 `codeName`，当前为 `27.05 Axolotl (unstable)  |  26.11 Zokor (stable)`），补充构建通过（`p30zjy3i9bjn1xs376wxg8g9kxyvgxzh-home-manager-generation`）。
+- 验证：`nix fmt home/fastfetch.nix` 通过（0 项重排）；`x86_64-linux` 本机选配与 `aarch64-linux` 默认配置求值通过（`Modules` 分别输出 `8: mnt, science, cpp, rust, go, writing, agents-cli, media-cli` 与 `default (0 optional)`）；生成 JSON 内命令通过 `sh -n` 语法检查；PTY 模拟渲染确认 `Nix` 卡片各行均精确对齐 93 列；`nix build --no-link path:./.#homeConfigurations.x86_64-linux.activationPackage` 构建通过（`w57ww05qw8f0x1qdxmzy82i9acxv048q-home-manager-generation`）；`fastfetch --pipe` 对比实测耗时均为 1075.7 ms（无额外耗时）；`git diff --check` 通过。
+- 未激活到真实 `HOME`（执行 `roam switch` 后生效），未做 ARM64 构建；本次仅改动 `home/fastfetch.nix` 与本记录，未重跑 `tests/run-all.sh` / `nix flake check`。
+
 ## 2026-12-25 将 `NPM_CONFIG_PREFIX` 与 `~/.npm-global` 迁入可选 `node` 模块
 
 在 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 上验证，无 `/etc/NIXOS`。
