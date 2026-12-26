@@ -1,6 +1,6 @@
 # 只放"无需 HM 托管 dotfile 的纯命令行工具"。
 # 需要 dotfile 配置的见 home/default.nix 显式导入的模块。
-{ pkgs, pkgs-stable, ... }:
+{ pkgs, pkgs-stable, pkgs-unstable, ... }:
 
 with pkgs; [
   # 用户空间基础命令。只暴露挂载探测与锁工具，su、mount 等仍由宿主提供。
@@ -39,7 +39,7 @@ with pkgs; [
   pkgs-stable.glow
   pkgs-stable.bat
   gh
-  lazygit
+  pkgs-unstable.lazygit
 
   # --- 文件 / 会话 ---
   pkgs-stable.nnn

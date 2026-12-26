@@ -26,8 +26,8 @@
     # };
 
     home-manager = {
-      url = "github:nix-community/home-manager/master";
-      inputs.nixpkgs.follows = "nixpkgs";
+      url = "github:nix-community/home-manager/release-26.11";
+      inputs.nixpkgs.follows = "nixpkgs-stable";
     };
 
     # --- NixVim (声明式 Neovim 配置) ---
@@ -52,7 +52,7 @@
           path = meta.homeDirectory or "/home/${username}";
         in
         if builtins.match "(/[a-zA-Z0-9_@.+-]+)+" path != null
-          && builtins.all (part: part != "." && part != "..") (nixpkgs.lib.splitString "/" path)
+          && builtins.all (part: part != "." && part != "..") (nixpkgs-stable.lib.splitString "/" path)
         then path
         else throw "meta.json homeDirectory 必须是无空格的绝对家目录";
 
@@ -76,10 +76,11 @@
           channels = pkgsFor system;
         in
         home-manager.lib.homeManagerConfiguration {
-          pkgs = channels.unstable;
+          pkgs = channels.stable;
           extraSpecialArgs = {
             inherit inputs;
             pkgs-stable = channels.stable;
+            pkgs-unstable = channels.unstable;
             hostKey = system;
           };
           modules = [
@@ -94,15 +95,15 @@
 
       checksFor = system: import ./lib/checks.nix {
         inherit self;
-        pkgs = (pkgsFor system).unstable;
+        pkgs = (pkgsFor system).stable;
       };
     in
     {
       homeConfigurations.x86_64-linux = mkHome "x86_64-linux";
       homeConfigurations.aarch64-linux = mkHome "aarch64-linux";
 
-      formatter.x86_64-linux = (pkgsFor "x86_64-linux").unstable.nixpkgs-fmt;
-      formatter.aarch64-linux = (pkgsFor "aarch64-linux").unstable.nixpkgs-fmt;
+      formatter.x86_64-linux = (pkgsFor "x86_64-linux").stable.nixpkgs-fmt;
+      formatter.aarch64-linux = (pkgsFor "aarch64-linux").stable.nixpkgs-fmt;
 
       checks.x86_64-linux = checksFor "x86_64-linux";
       checks.aarch64-linux = checksFor "aarch64-linux";

@@ -79,7 +79,7 @@ roam switch
 roam status
 ```
 
-构建通过后再用 `roam switch` 写入本机配置，随后核对当前世代与检出是否匹配。更新依赖时，例如执行 `roam update nixpkgs nixvim`，先审查 `flake.lock` 差异，验证受影响目标后单独提交。保留上一个可用世代，待新配置验证后再考虑清理。 [切换与验证](docs/roam.md#切换与验证) · [仓库验证](#维护与验证)
+构建通过后再用 `roam switch` 写入本机配置，随后核对当前世代与检出是否匹配。更新依赖时，例如执行 `roam update nixpkgs-stable home-manager`，先审查 `flake.lock` 差异，验证受影响目标后单独提交。保留上一个可用世代，待新配置验证后再考虑清理。 [切换与验证](docs/roam.md#切换与验证) · [仓库验证](#维护与验证)
 
 ### 旧安装接管与迁移
 

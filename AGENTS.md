@@ -60,9 +60,12 @@ belong in [docs/VALIDATION.md](docs/VALIDATION.md).
 
 ## Ownership and selection
 
-- `flake.nix` wires username, home directory and stateVersion. `pkgsFor` uses
-  shared config for unstable `pkgs` and `nixos-26.11` `pkgs-stable`. Heavy and
-  stable tools normally use the latter. Nixvim has its own locked nixpkgs.
+- `flake.nix` wires username, home directory and stateVersion, and pins
+  Home Manager `release-26.11` to `nixos-26.11` (`nixpkgs-stable`). `pkgsFor`
+  uses shared config for `nixos-26.11` `pkgs` (also aliased as `pkgs-stable`)
+  and `nixos-unstable` `pkgs-unstable`. Packages use stable `pkgs` (or
+  `pkgs-stable`) by default, with `pkgs-unstable` reserved for explicit
+  exceptions such as `lazygit`. Nixvim has its own locked nixpkgs.
   Use only approved exact versions in `permittedInsecurePackages`. Keep the
   commented noctalia/dms/quickshell/zen-browser inputs disabled.
 - `home/default.nix` explicitly imports CLI, cache and selected Home Manager

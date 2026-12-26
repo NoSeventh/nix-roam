@@ -102,4 +102,6 @@ bash tests/terminal-configs.sh "$profile"
 
 `dev` 保留经典 Vim，命令名为 `vim-classic`。基础环境的 `vi`、`vim`、`nvim` 继续使用 Nixvim。经典 Vim 的 `vimdiff`、`view` 等工具通过原始包内的链接解析，避免与 Nixvim 的命令重名。
 
-`flake.nix` 用同一份 `nixpkgsConfig` 实例化 unstable 和 stable。Nixvim 自带独立的 nixpkgs 锁。锁文件更新后应同时验证默认、本机和全开组合，尤其留意软件包改名、二进制文件冲突和被上游标记为不安全的依赖。当前没有不安全依赖例外。只允许添加确认仍需使用且获准的精确版本。以 [验证记录](VALIDATION.md) 保存历史原因。
+`flake.nix` 用同一份 `nixpkgsConfig` 实例化 stable 和 unstable。Home Manager（`release-26.11`）、默认 `pkgs`、`pkgs-stable`、校验与格式化均使用 `nixpkgs-stable`（`nixos-26.11`）。`gh` 和 `nh` 跟随默认包集，`lazygit` 暂时通过 `pkgs-unstable` 取自 `nixpkgs`（`nixos-unstable`）。Nixvim 自带独立的 nixpkgs 锁。
+
+锁文件更新后应同时验证默认、本机和全开组合，尤其留意软件包改名、二进制文件冲突和被上游标记为不安全的依赖。当前没有不安全依赖例外。只允许添加确认仍需使用且获准的精确版本。以 [验证记录](VALIDATION.md) 保存历史原因。

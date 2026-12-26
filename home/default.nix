@@ -1,4 +1,4 @@
-{ inputs, lib, pkgs, pkgs-stable, hostKey, ... }:
+{ inputs, lib, pkgs, pkgs-stable, pkgs-unstable, hostKey, ... }:
 let
   selection = import ../lib/selection.nix;
   selected = selection.forHost hostKey;
@@ -15,7 +15,7 @@ in
   ] ++ selected.files;
 
   roam.selectedModules = selected.names;
-  home.packages = import ../packages/cli-dev.nix { inherit pkgs pkgs-stable; };
+  home.packages = import ../packages/cli-dev.nix { inherit pkgs pkgs-stable pkgs-unstable; };
 
   # 老版 roam 和直接 home-manager switch 都会经过 HM 的写入边界。
   # 标记留在世代内，首次安装不创建选配文件，也不写入用户目录。

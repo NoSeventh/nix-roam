@@ -4,6 +4,16 @@
 
 多系统时期的完整记录可在有提交历史的检出中用 `git show b393582:docs/VALIDATION.md` 查阅。旧版实现见 `d4e6df9`。主线从下方 2026-12-18 的迁移开始。
 
+## 2026-12-26 将 Home Manager 和默认包集对齐到 26.11
+
+在 Gentoo Linux 2.18、x86_64 WSL2、独立 Nix 2.35.2 上验证。宿主无 `/etc/NIXOS`。
+
+- Home Manager 切到 `release-26.11`（`9119e11`），跟随锁定的 `nixpkgs-stable`（`d33083e`）。默认 `pkgs`、校验和格式化均使用 stable，`lazygit` 暂时使用 `pkgs-unstable`。沿用两份 nixpkgs 与 Nixvim 的原有锁。
+- `nix fmt` 和三个改动的 Nix 文件解析通过。x86_64、ARM64 默认激活包求值通过。x86_64 默认配置和本机 8 个已选模块的配置均通过无链接构建及 `tests/profile-tools.sh` 检查。
+- 在成品中核对 store 路径，`gh` 2.108.0 和 `nh` 4.5.2 来自 stable，`lazygit` 0.68.0 来自 unstable。临时环境下验证了 `gh auth setup-git`、Lazygit 的交互启动和提交显示，以及 `nh home switch --diff always --configuration x86_64-linux path:./. --dry`。
+- `bash tests/run-all.sh` 与 `nix flake check --offline --no-write-lock-file path:./.` 通过，`nix flake check --offline --no-write-lock-file --all-systems --no-build path:./.` 求值通过。
+- 在隔离的 Git 快照运行 `bash tests/linux-matrix.sh`，默认选配、拒绝无效选配、21 个单模块和全开组合均通过。单模块与全开组合只做求值。ARM64 也只做求值。本机选配和当前世代链接核对无变化，本轮未执行激活。
+
 ## 2026-12-25 在 Fastfetch 中新增 Nix 状态卡片
 
 在 Gentoo Linux 2.18、WSL2 x86_64、独立 Nix 2.35.2 上验证，无 `/etc/NIXOS`。
